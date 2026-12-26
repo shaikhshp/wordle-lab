@@ -127,6 +127,15 @@ def request_suggestion(
     fallback_strategy: str | None = None,
     fallback_timeout: int | None = None,
 ) -> dict[str, object]:
+    if args.dictionary != "auto":
+        from wordle_decisions import dictionary_query
+
+        selected = dictionary_query(
+            args, history, fallback_strategy or args.fallback_strategy,
+            args.fallback_timeout if fallback_timeout is None else fallback_timeout,
+        )
+        if selected is not None:
+            return selected
     command = [
         "suggest",
         *data_arguments(args),
@@ -162,6 +171,17 @@ def print_suggestion(result: dict[str, object], *, show_candidates: bool = True)
         candidates = result.get("candidates", [])
         if candidates:
             print("Candidates: " + ", ".join(str(word).upper() for word in candidates))
+        return
+
+    if status == "one-turn":
+        print(result["message"])
+        print(f"Suggested guess   {str(result['best_guess']).upper()}")
+        print(
+            f"Average left   {result['expected_candidates_after_guess']:.2f}   "
+            f"Worst   {result['worst_case_candidates_after_guess']}"
+        )
+        if show_candidates and len(result["candidates"]) <= 30:
+            print("Candidates   " + ", ".join(result["candidates"]).upper())
         return
 
     if status.startswith("fallback-"):
@@ -247,14 +267,14 @@ def command_suggest(args: argparse.Namespace) -> None:
 def command_play(args: argparse.Namespace) -> None:
     policy = args.policy or default_policy(args.mode)
     history: list[str] = []
-    print(f"Exact Wordle assistant — {args.mode} mode")
+    print(f"Wordle assistant · {args.mode} mode · {args.dictionary} dictionary")
     print("B = gray, Y = yellow, G = green. Press Ctrl+C to stop.\n")
     while len(history) < args.max_guesses:
         result = request_suggestion(
             args,
             ",".join(history),
             policy,
-            fallback_strategy="heuristic",
+            fallback_strategy="heuristic" if args.dictionary == "auto" else args.fallback_strategy,
         )
         if result["status"] == "fallback-heuristic":
             print("\nThe certified answer list no longer matches the feedback.")
@@ -284,7 +304,7 @@ def command_play(args: argparse.Namespace) -> None:
                     fallback_strategy="exact",
                 )
         print_suggestion(result)
-        if result["status"] not in {"exact", "fallback-exact", "fallback-heuristic"}:
+        if result["status"] not in {"exact", "fallback-exact", "fallback-heuristic", "one-turn"}:
             return
         if result.get("best_guess") is None:
             return
@@ -393,10 +413,12 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     from wordle_review import command_review
+    from wordle_dictionary import DICTIONARIES
 
     review = subparsers.add_parser("review", help="score your guesses and replay a game")
     add_data_arguments(review)
     review.add_argument("--mode", choices=("normal", "hard"), default="normal")
+    review.add_argument("--dictionary", choices=tuple(DICTIONARIES), default="auto")
     moves = review.add_mutually_exclusive_group(required=True)
     moves.add_argument("--guesses-played", "--played", nargs="+", metavar="WORD")
     moves.add_argument("--history", help="comma-separated WORD:TILES entries")
@@ -425,14 +447,16 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--checkpoint-dir", type=Path, default=DEFAULT_CHECKPOINTS)
     prepare.set_defaults(handler=command_prepare_fallback)
 
-    suggest = subparsers.add_parser("suggest", help="get the exact next guess")
+    suggest = subparsers.add_parser("suggest", help="recommend a next guess for the selected dictionary")
     add_query_arguments(suggest)
+    suggest.add_argument("--dictionary", choices=tuple(DICTIONARIES), default="auto")
     suggest.add_argument("--history", default="")
     suggest.add_argument("--json", action="store_true")
     suggest.set_defaults(handler=command_suggest)
 
-    play = subparsers.add_parser("play", help="use the interactive exact assistant")
+    play = subparsers.add_parser("play", help="use the interactive assistant")
     add_query_arguments(play)
+    play.add_argument("--dictionary", choices=tuple(DICTIONARIES), default="auto")
     play.set_defaults(handler=command_play)
 
     inspect = subparsers.add_parser("inspect", help="inspect a completed policy")
@@ -460,7 +484,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\nStopped. Completed subproblems remain checkpointed.", file=sys.stderr)
+        message = "Stopped."
+        if args.command == "build":
+            message += " Completed subproblems remain checkpointed."
+        print("\n" + message, file=sys.stderr)
         return 130
     return 0
 

@@ -22,6 +22,10 @@ import {
 } from "lucide-react";
 import {
   type Mode,
+  type Dictionary,
+  descriptions,
+  dictionaries,
+  feedbackBranches,
   type Data,
   type Move,
   type RecordGame,
@@ -61,7 +65,11 @@ const modes: Mode[] = ["normal", "hard"];
 let data: Data;
 const fmt = (n: number | null, d = 1) => (n == null ? "—" : n.toFixed(d));
 const upper = (w: string) => w.toUpperCase();
-const ctx = createContext({ mode: "normal" as Mode, hidden: true });
+const ctx = createContext({
+  mode: "normal" as Mode,
+  hidden: true,
+  dictionary: "auto" as Dictionary,
+});
 function remember<T>(key: string, initial: T): [T, (v: T) => void] {
   const [v, set] = useState<T>(() => {
     try {
@@ -164,6 +172,7 @@ type Result = {
   error?: string;
   choices?: ReturnType<typeof alternatives>;
   proof?: ReturnType<typeof exact>;
+  path?: Move[];
   report?: ReturnType<typeof review>;
 };
 function useCompute() {
@@ -207,6 +216,36 @@ function useCompute() {
     },
   };
 }
+function CandidateList({
+  words,
+  hidden,
+  onChoose,
+}: {
+  words: string[];
+  hidden: boolean;
+  onChoose: (w: string) => void;
+}) {
+  // Avoid creating 14,855 buttons when the answer list is collapsed.
+  const [opened, show] = useState(!hidden),
+    [limit, more] = useState(150);
+  return (
+    <details open={opened} onToggle={(e) => show(e.currentTarget.open)}>
+      <summary>Remaining words ({words.length})</summary>
+      {opened && (
+        <div className="pool">
+          {words.slice(0, limit).map((w) => (
+            <button key={w} onClick={() => onChoose(w)}>
+              {upper(w)}
+            </button>
+          ))}
+          {limit < words.length && (
+            <button onClick={() => more(limit + 250)}>Show more</button>
+          )}
+        </div>
+      )}
+    </details>
+  );
+}
 function Assistant({
   moves,
   update,
@@ -216,7 +255,7 @@ function Assistant({
   update: (m: Move[]) => void;
   send: (m: Move[]) => void;
 }) {
-  const { mode, hidden } = useContext(ctx),
+  const { mode, hidden, dictionary } = useContext(ctx),
     [g, guess] = useState(""),
     [p, pattern] = useState("BBBBB"),
     [error, err] = useState(""),
@@ -225,11 +264,11 @@ function Assistant({
     [seconds, time] = useState(10);
   const snapshot = useMemo(() => {
     try {
-      return state(data, mode, moves);
+      return state(data, mode, moves, dictionary);
     } catch (e) {
       return (e as Error).message;
     }
-  }, [moves, mode]);
+  }, [moves, mode, dictionary]);
   const task = useCompute();
   useEffect(() => {
     task.clear();
@@ -242,11 +281,11 @@ function Assistant({
       !snapshot.node &&
       snapshot.candidates.length > 1
     )
-      task.run({ type: "choices", moves, mode });
+      task.run({ type: "choices", dictionary, moves, mode });
   }, [snapshot]);
   function commit(next: Move[]) {
     try {
-      state(data, mode, next);
+      state(data, mode, next, dictionary);
       update(next);
       guess("");
       pattern("BBBBB");
@@ -278,7 +317,7 @@ function Assistant({
         worst: s.node.worst_depth,
       }
     : s?.candidates.length === 1
-      ? { word: s.candidates[0], total: 1, worst: 1 }
+      ? { word: s.candidates[0], total: s.totalMass, worst: 1 }
       : proof && typeof proof === "object"
         ? proof
         : null;
@@ -433,13 +472,13 @@ function Assistant({
                   <>
                     <Metric
                       name="Expected turns"
-                      value={fmt(optimal.total / s.candidates.length, 2)}
+                      value={fmt(optimal.total / s.totalMass, 2)}
                     />
                     <Metric name="Worst case" value={optimal.worst} />
                   </>
                 )}
               </div>
-              {s.tier !== "legacy" && (
+              {dictionary === "auto" && s.tier !== "legacy" && (
                 <p>No legacy match. Using the {s.tier} set only.</p>
               )}
               {!finished && next && (
@@ -480,7 +519,7 @@ function Assistant({
                         disabled={task.busy}
                         onClick={() =>
                           task.run(
-                            { type: "exact", moves, mode, seconds },
+                            { type: "exact", dictionary, moves, mode, seconds },
                             true,
                           )
                         }
@@ -498,20 +537,19 @@ function Assistant({
             </div>
             {!finished && (
               <div className="panel">
-                <details open={!hidden}>
-                  <summary>Remaining words ({s.candidates.length})</summary>
-                  <div className="pool">
-                    {s.candidates.map((w) => (
-                      <button key={w} onClick={() => guess(w)}>
-                        {upper(w)}
-                      </button>
-                    ))}
-                  </div>
-                </details>
+                <CandidateList
+                  key={dictionary + mode + JSON.stringify(moves)}
+                  words={s.candidates}
+                  hidden={hidden}
+                  onChoose={guess}
+                />
                 <details
                   onToggle={(e) => {
                     if (e.currentTarget.open && !choices && !task.busy)
-                      task.run({ type: "choices", mode, moves }, true);
+                      task.run(
+                        { type: "choices", dictionary, mode, moves },
+                        true,
+                      );
                   }}
                 >
                   <summary>Compare one-turn alternatives</summary>
@@ -608,7 +646,10 @@ function Starters() {
   );
   return (
     <>
-      <Title tag="14,855 accepted guesses" title="Explore starters" />
+      <Title
+        tag="14,855 guesses · 2,309 legacy answers"
+        title="Explore starters"
+      />
       <div className="panel">
         <div className="row">
           {(
@@ -806,34 +847,140 @@ function Starters() {
 }
 
 function Solver({ send }: { send: (m: Move[]) => void }) {
-  const { mode } = useContext(ctx);
+  const { mode, dictionary } = useContext(ctx);
   const [target, select] = useState("cigar"),
-    [moves, set] = useState<Move[]>([]);
-  const s = state(data, mode, moves),
-    node = s.node,
+    [date, selectDate] = useState("");
+  return (
+    <SolverView
+      key={mode + dictionary}
+      send={send}
+      target={target}
+      date={date}
+      onTarget={(word, day = "") => {
+        select(word);
+        selectDate(day);
+      }}
+    />
+  );
+}
+
+function SolverView({
+  send,
+  target,
+  date,
+  onTarget,
+}: {
+  send: (m: Move[]) => void;
+  target: string;
+  date: string;
+  onTarget: (w: string, day?: string) => void;
+}) {
+  const { mode, dictionary } = useContext(ctx);
+  const [moves, set] = useState<Move[]>([]);
+  const [pattern, mark] = useState("BBBBB");
+  const [error, showError] = useState("");
+  const route = useCompute(),
+    branch = useCompute();
+  const s = useMemo(
+    () => state(data, mode, moves, dictionary),
+    [mode, dictionary, moves],
+  );
+  const node = s.node,
     summary = data.policies[mode].summary;
-  const path = replay(data, mode, target),
-    guess = node ? data.guesses[node.best_guess] : "";
+  const size = useMemo(
+    () => state(data, mode, [], dictionary).candidates.length,
+    [mode, dictionary],
+  );
+  const saved = dictionary === "auto" || dictionary === "legacy";
+  const certified = saved && data.answers.includes(target);
+  const finished = s.solved || moves.length === 6;
+  const path = certified
+    ? replay(data, mode, target)
+    : (route.result.path ?? []);
+  useEffect(() => {
+    route.clear();
+    if (!certified && target.length === 5)
+      route.run({ type: "simulate", mode, dictionary, answer: target });
+  }, [target]);
+  const direct = finished
+    ? ""
+    : node
+      ? data.guesses[node.best_guess]
+      : s.candidates.length === 1
+        ? s.candidates[0]
+        : !moves.length
+          ? data.openings[dictionary]?.[0]
+          : "";
+  useEffect(() => {
+    branch.clear();
+    if (!direct && !finished)
+      branch.run({ type: "choices", moves, mode, dictionary });
+  }, [s]);
+  const guess = direct || (!finished && branch.result.choices?.[0]?.g) || "";
+  const branches = useMemo(
+    () => (guess ? feedbackBranches(data, s, guess) : []),
+    [guess, s],
+  );
+  const match = branches.find((b) => b.t === pattern);
+  function navigate(next: Move[]) {
+    try {
+      state(data, mode, next, dictionary);
+      branch.clear();
+      set(next);
+      mark("BBBBB");
+      showError("");
+    } catch (e) {
+      showError((e as Error).message);
+    }
+  }
+  function apply(t: string) {
+    navigate([...moves, [guess, t]]);
+  }
   const last = Object.keys(data.dates).at(-1);
   return (
     <>
       <Title
-        tag="Optimal policy · 2,309 answers"
+        tag={dictionaries[dictionary] + " · " + mode + " mode"}
         title="Explore the decision tree"
       />
-      <div className="split">
+      <div className="split solver-layout">
         <div className="stack">
           <div className="panel">
-            <small>{mode} mode</small>
-            <div className="row">
-              <Metric name="Opener" value={upper(summary.optimal_opener)} />
-              <Metric
-                name="Mean guesses"
-                value={fmt(summary.expected_guesses, 4)}
-              />
-              <Metric name="Worst case" value={summary.worst_case_guesses} />
-            </div>
-            <Bars counts={Object.values(summary.turn_histogram)} />
+            {saved ? (
+              <>
+                <small>Optimal policy · 2,309 legacy answers</small>
+                <div className="row">
+                  <Metric name="Opener" value={upper(summary.optimal_opener)} />
+                  <Metric
+                    name="Mean guesses"
+                    value={fmt(summary.expected_guesses, 4)}
+                  />
+                  <Metric
+                    name="Worst case"
+                    value={summary.worst_case_guesses}
+                  />
+                </div>
+                <Bars counts={Object.values(summary.turn_histogram)} />
+              </>
+            ) : (
+              <>
+                <small>One-turn strategy</small>
+                <div className="row">
+                  <Metric
+                    name="Opener"
+                    value={upper(data.openings[dictionary]?.[0] ?? "…")}
+                  />
+                  <Metric
+                    name="Starting answers"
+                    value={size.toLocaleString()}
+                  />
+                </div>
+                <p>
+                  Each guess ranks legal moves using the current pool. A
+                  six-turn finish is not guaranteed.
+                </p>
+              </>
+            )}
           </div>
           <div className="panel">
             <h2>Replay a solution</h2>
@@ -843,32 +990,55 @@ function Solver({ send }: { send: (m: Move[]) => void }) {
                 <input
                   maxLength={5}
                   value={upper(target)}
-                  onChange={(e) => select(e.target.value.toLowerCase())}
+                  onChange={(e) => onTarget(e.target.value.toLowerCase())}
                 />
               </label>
               <label>
                 Past puzzle
                 <input
                   type="date"
+                  value={date}
                   min={Object.keys(data.dates)[0]}
                   max={last}
-                  onChange={(e) => select(data.dates[e.target.value] || "")}
+                  onChange={(e) =>
+                    onTarget(data.dates[e.target.value] || "", e.target.value)
+                  }
                 />
               </label>
             </div>
-            {path.length ? (
-              path.map(([w, t], i) => (
-                <div className="spread" key={i}>
-                  <Tiles word={w} pattern={t} />
-                  <button onClick={() => set(path.slice(0, i))}>
-                    Turn {i + 1}
-                  </button>
-                </div>
-              ))
-            ) : (
-              <p>Choose a legacy answer for a certified replay.</p>
+            {route.busy && (
+              <button onClick={route.cancel}>Replaying · Stop</button>
+            )}
+            {route.result.error && <p role="alert">{route.result.error}</p>}
+            {target.length < 5 && (
+              <p>Enter a five-letter solution or choose a date.</p>
             )}
             {path.length > 0 && (
+              <p>
+                {certified
+                  ? "Optimal policy"
+                  : saved
+                    ? "Fallback solver"
+                    : "One-turn solver"}{" "}
+                · {path.at(-1)?.[1] === "GGGGG" ? "Solved" : "Unsolved"} in{" "}
+                {path.length}/6
+              </p>
+            )}
+            {path.map(([w, t], i) => (
+              <div className="spread clue" key={i}>
+                <Tiles word={w} pattern={t} />
+                <button
+                  onClick={() => {
+                    navigate(path.slice(0, i));
+                    if (window.matchMedia("(max-width:760px)").matches)
+                      document.querySelector(".tree")?.scrollIntoView();
+                  }}
+                >
+                  Turn {i + 1}
+                </button>
+              </div>
+            ))}
+            {certified && (
               <p>
                 Other mode ·{" "}
                 {replay(data, mode === "normal" ? "hard" : "normal", target)
@@ -878,52 +1048,96 @@ function Solver({ send }: { send: (m: Move[]) => void }) {
             )}
           </div>
         </div>
-        <div className="panel">
+        <section className="panel tree" aria-label="Decision tree">
           <div className="spread">
-            <h2>Turn {moves.length + 1}</h2>
-            <button
-              disabled={!moves.length}
-              onClick={() => set(moves.slice(0, -1))}
-            >
-              Back
-            </button>
-            <button onClick={() => set([])}>Root</button>
+            <h2>
+              {s.solved
+                ? "Solved"
+                : finished
+                  ? "Turn limit reached"
+                  : "Turn " + (moves.length + 1)}
+            </h2>
+            <div className="row">
+              <button
+                disabled={!moves.length}
+                onClick={() => navigate(moves.slice(0, -1))}
+              >
+                Back
+              </button>
+              <button onClick={() => navigate([])}>Root</button>
+            </div>
           </div>
           {moves.map(([w, t], i) => (
-            <Tiles key={i} word={w} pattern={t} />
+            <div className="clue" key={i}>
+              <Tiles word={w} pattern={t} />
+            </div>
           ))}
-          {node && (
+          <p aria-live="polite">
+            {s.solved ? (
+              upper(moves.at(-1)![0]) + " · " + moves.length + "/6"
+            ) : (
+              <>
+                {s.candidates.length.toLocaleString()} {s.tier}{" "}
+                {s.candidates.length === 1 ? "candidate" : "candidates"}
+                {!finished &&
+                  (node
+                    ? " · Saved policy · " +
+                      fmt(node.total_guesses / s.candidates.length, 2) +
+                      " expected · " +
+                      node.worst_depth +
+                      " worst"
+                    : s.candidates.length === 1
+                      ? " · Forced finish"
+                      : " · One-turn pick")}
+              </>
+            )}
+          </p>
+          {branch.busy && <p>Ranking legal guesses…</p>}
+          {branch.result.error && <p role="alert">{branch.result.error}</p>}
+          {guess && (
             <>
-              <div className="bigword">{upper(guess)}</div>
-              <p>
-                {s.candidates.length} candidates ·{" "}
-                {fmt(node.total_guesses / s.candidates.length, 2)} turns
-                expected · {node.worst_depth} worst
-              </p>
-              <button onClick={() => send(moves)}>
-                Try another guess in Assistant
-              </button>
-              <details>
-                <summary>Inspect candidates</summary>
-                <p className="pool">{upper(s.candidates.join(" · "))}</p>
-              </details>
-              <small>Choose a feedback branch</small>
+              <small>Feedback for {upper(guess)}</small>
+              <Tiles
+                word={guess}
+                pattern={pattern}
+                onChange={(p) => {
+                  mark(p);
+                  showError("");
+                }}
+              />
+              <p>Tap a letter to cycle · − absent · ↔ misplaced · ✓ correct</p>
+              <div className="row">
+                <button className="primary" onClick={() => apply(pattern)}>
+                  Apply feedback <ArrowRight size={16} />
+                </button>
+                <span aria-live="polite">
+                  {pattern} · {match?.label ?? "No match"}
+                </span>
+              </div>
+              {error && <p role="alert">{error}</p>}
+            </>
+          )}
+          <button onClick={() => send(moves)}>Continue in Assistant</button>
+          {!s.solved && (
+            <details key={"answers" + moves.length}>
+              <summary>Inspect candidates ({s.candidates.length})</summary>
+              <p className="pool">{upper(s.candidates.join(" · "))}</p>
+            </details>
+          )}
+          {guess && (
+            <details key={"branches" + moves.length}>
+              <summary>All feedback branches ({branches.length})</summary>
               <div className="pool">
-                {groups(guess, s.candidates).map(([k, a]) => (
-                  <div className="spread" key={k}>
-                    <button
-                      disabled={k === 242}
-                      onClick={() => set([...moves, [guess, tiles(k)]])}
-                    >
-                      {tiles(k)}
-                    </button>
-                    {k === 242 ? "Solved" : a.length + " possible"}
+                {branches.map((b) => (
+                  <div key={b.t} className="spread">
+                    <button onClick={() => apply(b.t)}>{b.t}</button>
+                    {b.label}
                   </div>
                 ))}
               </div>
-            </>
+            </details>
           )}
-        </div>
+        </section>
       </div>
     </>
   );
@@ -950,7 +1164,12 @@ function ReviewBoards({ report }: { report: Report }) {
   const [[side, index], select] = useState<[BoardSide, number]>(["rows", 0]);
   const r = report[side][index];
   const played = side === "rows";
-  const solverTitle = report.certified ? "Optimal policy" : "Fallback solver";
+  const oneTurn = report.record.dictionary !== "auto" && !report.certified;
+  const solverTitle = report.certified
+    ? "Optimal policy"
+    : oneTurn
+      ? "One-turn solver"
+      : "Fallback solver";
   function board(which: BoardSide, title: string) {
     const turns = report[which];
     return (
@@ -1005,7 +1224,9 @@ function ReviewBoards({ report }: { report: Report }) {
           <p className="review-caption">
             {report.certified
               ? "The saved policy minimizes average turns. A one-turn skill score rewards narrowing the pool immediately."
-              : "This answer is outside the certified set. The solver follows its saved policy until the clues require a switch, then uses one-turn picks."}
+              : oneTurn
+                ? "The solver ranks legal guesses for the selected dictionary on every turn. There is no six-turn guarantee."
+                : "This answer is outside the certified set. The solver follows its saved policy until the clues require a switch, then uses one-turn picks."}
           </p>
         )}
       </section>
@@ -1039,7 +1260,9 @@ function ReviewBoards({ report }: { report: Report }) {
                 ? "Only one possible answer remained."
                 : "There was one possible answer to play."
               : index === 5
-                ? "On turn six all remaining answers have equal odds of winning."
+                ? report.record.dictionary === "weighted"
+                  ? "Final-turn skill compares the chance of winning."
+                  : "On turn six all remaining answers have equal odds of winning."
                 : r.skill === 100
                   ? "This guess earned the best one-turn score."
                   : r.actual.worst === r.n
@@ -1102,7 +1325,7 @@ function Review({
 }) {
   const [text, set] = useState(init.text || ""),
     [answer, solution] = useState(init.answer || ""),
-    { mode } = useContext(ctx);
+    { mode, dictionary } = useContext(ctx);
   const { run, result, busy, cancel, clear } = useCompute(),
     report = result.report;
   const [saved, mark] = useState(false);
@@ -1110,8 +1333,8 @@ function Review({
     clear();
     mark(false);
     if (init.text && init.text === text && init.mode === mode)
-      run({ type: "review", text, answer, mode });
-  }, [mode, init]);
+      run({ type: "review", text, answer, mode, dictionary });
+  }, [mode, init, dictionary]);
   return (
     <>
       <Title tag="Game analysis" title="Skill and luck" />
@@ -1151,7 +1374,9 @@ function Review({
         ) : (
           <button
             className="primary"
-            onClick={() => run({ type: "review", text, answer, mode })}
+            onClick={() =>
+              run({ type: "review", text, answer, mode, dictionary })
+            }
           >
             Analyze game
           </button>
@@ -1190,7 +1415,9 @@ function Review({
                 averages unless a forced win was missed. A dictionary switch
                 leaves luck unscored. Guesses are ranked with the clues
                 available before the selected turn. Avg left and Worst count
-                unsolved candidates across all possible results.
+                unsolved candidates across all possible results. Weighted
+                adaptive uses the current odds for each answer. On the last turn
+                skill measures the chance of winning relative to the best guess.
               </p>
             </details>
           </div>
@@ -1267,7 +1494,8 @@ function Saved({
             {games.map((g, i) => (
               <div className="line" key={i}>
                 <button onClick={() => open(g)}>
-                  {g.date} · {g.mode} · {g.outcome} {g.count}/6
+                  {g.date} · {g.mode} · {dictionaries[g.dictionary ?? "auto"]} ·{" "}
+                  {g.outcome} {g.count}/6
                 </button>
                 <p>
                   Skill {fmt(g.skill)} · Luck {fmt(g.luck)}　
@@ -1308,6 +1536,8 @@ function Saved({
                           (x) =>
                             x.text === g.text &&
                             x.mode === g.mode &&
+                            (x.dictionary ?? "auto") ===
+                              (g.dictionary ?? "auto") &&
                             x.date === g.date,
                         ),
                     ),
@@ -1327,6 +1557,9 @@ function validGame(g: RecordGame) {
   return (
     g &&
     modes.includes(g.mode) &&
+    (g.dictionary === undefined ||
+      (typeof g.dictionary === "string" &&
+        Object.hasOwn(dictionaries, g.dictionary))) &&
     typeof g.text === "string" &&
     typeof g.answer === "string" &&
     /^\d{4}-\d\d-\d\d$/.test(g.date) &&
@@ -1338,12 +1571,14 @@ function validGame(g: RecordGame) {
 function App() {
   const [page, go] = useState(0),
     [mode, change] = remember<Mode>("mode", "normal"),
+    [stored, choose] = remember<Dictionary>("dictionary", "auto"),
     [hidden, hide] = remember("hidden", true),
     [contrast, access] = remember("contrast", false),
     [light, theme] = remember("light", false);
   const [games, update] = remember<RecordGame[]>("games", []),
     [moves, set] = remember<Move[]>("moves", []),
     [init, start] = useState<Partial<RecordGame>>({});
+  const dictionary = Object.hasOwn(dictionaries, stored) ? stored : "auto";
   function navigate(i: number) {
     go(i);
     window.scrollTo(0, 0);
@@ -1351,10 +1586,11 @@ function App() {
   function open(g: Partial<RecordGame>) {
     start(g);
     if (g.mode) change(g.mode);
+    choose(g.dictionary ?? "auto");
     navigate(3);
   }
   return (
-    <ctx.Provider value={{ mode, hidden }}>
+    <ctx.Provider value={{ mode, hidden, dictionary }}>
       <div
         className={
           "app" + (light ? " light" : "") + (contrast ? " contrast" : "")
@@ -1381,30 +1617,52 @@ function App() {
                 );
               })}
             </nav>
-            <select
-              aria-label="Game mode"
-              value={mode}
-              onChange={(e) => change(e.target.value as Mode)}
-            >
-              <option value="normal">Normal</option>
-              <option value="hard">Hard</option>
-            </select>
+            <div className="selectors">
+              {[0, 2, 3].includes(page) && (
+                <select
+                  aria-label="Dictionary"
+                  title={descriptions[dictionary]}
+                  value={dictionary}
+                  onChange={(e) => choose(e.target.value as Dictionary)}
+                >
+                  {Object.entries(dictionaries).map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="Game mode"
+                value={mode}
+                onChange={(e) => change(e.target.value as Mode)}
+              >
+                <option value="normal">Normal</option>
+                <option value="hard">Hard</option>
+              </select>
+            </div>
           </div>
         </header>
         <main className="wrap">
+          {[0, 2, 3].includes(page) && (
+            <p className="dictionary-note">{descriptions[dictionary]}</p>
+          )}
           {page === 0 ? (
             <Assistant
               moves={moves}
               update={set}
               send={(m) =>
-                open({ text: m.map((x) => x.join(":")).join(","), mode })
+                open({
+                  text: m.map((x) => x.join(":")).join(","),
+                  mode,
+                  dictionary,
+                })
               }
             />
           ) : page === 1 ? (
             <Starters />
           ) : page === 2 ? (
             <Solver
-              key={mode}
               send={(m) => {
                 if (
                   !moves.length ||
@@ -1425,6 +1683,7 @@ function App() {
                     (x) =>
                       x.date !== g.date ||
                       x.mode !== g.mode ||
+                      (x.dictionary ?? "auto") !== (g.dictionary ?? "auto") ||
                       x.text !== g.text,
                   ),
                 ])
@@ -1478,9 +1737,8 @@ function App() {
                     {Object.keys(data.dates).at(-1)}.
                   </p>
                   <p>
-                    The assistant tries legacy answers, then past solutions,
-                    then accepted words. Exact results apply only to the active
-                    set.
+                    Select an answer dictionary in Assistant, Solver or Review.
+                    Exact results apply only to the active set.
                   </p>
                 </div>
               </div>

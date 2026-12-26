@@ -1,5 +1,8 @@
 import {
   allowed,
+  mass,
+  weight,
+  type Prior,
   constraints,
   feedback,
   tiles,
@@ -15,6 +18,7 @@ export function exact(
   history: Move[],
   mode: Mode,
   ms: number,
+  prior?: Prior,
 ) {
   const deadline = performance.now() + ms;
   type Result = { word: string; total: number; worst: number };
@@ -28,7 +32,8 @@ export function exact(
     if (performance.now() >= deadline) throw timeout;
     const left = 6 - moves.length;
     if (!left) return null;
-    if (words.length === 1) return { word: words[0], total: 1, worst: 1 };
+    if (words.length === 1)
+      return { word: words[0], total: weight(words[0], prior), worst: 1 };
     if (left === 1 || (left === 2 && words.length > 243)) return null;
     const key =
       left +
@@ -38,6 +43,12 @@ export function exact(
     if (memo.has(key)) return memo.get(key)!;
     let best: Result | null = null;
     const candidates = new Set(words);
+    const totalMass = mass(words, prior);
+    const bound = (bucket: string[]) =>
+      prior
+        ? 2 * mass(bucket, prior) -
+          bucket.reduce((max, w) => Math.max(max, weight(w, prior)), 0)
+        : 2 * bucket.length - 1;
     for (const word of [
       ...words,
       ...choices.filter((g) => !candidates.has(g)),
@@ -59,10 +70,9 @@ export function exact(
       const buckets = [...branches].sort((a, b) => b[1].length - a[1].length);
       if (buckets[0]?.[1].length === words.length) continue;
       // Each nonwinning bucket can solve at most one word on its next turn.
+      // Even the most likely answer can save only its own mass.
       let total =
-        words.length +
-        2 * (words.length - Number(candidates.has(word))) -
-        buckets.length;
+        totalMass + buckets.reduce((sum, [, bucket]) => sum + bound(bucket), 0);
       let worst = 2;
       if (best && total > best.total) continue;
       for (const [code, bucket] of buckets) {
@@ -78,7 +88,7 @@ export function exact(
           eliminated = true;
           break;
         }
-        total += child.total - (2 * bucket.length - 1);
+        total += child.total - bound(bucket);
         worst = Math.max(worst, child.worst + 1);
         if (best && total > best.total) {
           eliminated = true;

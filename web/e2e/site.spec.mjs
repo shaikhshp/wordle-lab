@@ -98,3 +98,77 @@ for (const width of [390, 1250])
     ).toBeLessThanOrEqual(width);
     expect(errors).toEqual([]);
   });
+
+for (const width of [390, 1250])
+  test("dictionary selection and Solver tiles " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await page.goto("/");
+    const dictionary = page.getByLabel("Dictionary", { exact: true });
+    await expect(dictionary.locator("option")).toHaveCount(5);
+    await click("Solver");
+    const tree = page.getByRole("region", { name: "Decision tree" });
+    const tiles = tree.locator(".tiles button");
+    const target = page.getByLabel("Target word");
+    await target.fill("aster");
+    await expect(
+      page.getByText("Fallback solver · Solved in 2/6"),
+    ).toBeVisible();
+    for (const tile of await tiles.all()) await tile.click();
+    await expect(tree).toContainText("YYYYY · 1 historical");
+    await click("Apply feedback");
+    await expect(tree).toContainText("Feedback for ASTER");
+    await click("Apply feedback");
+    await expect(tree.getByRole("alert")).toBeVisible();
+    for (const tile of await tiles.all()) {
+      await tile.click();
+      await tile.click();
+    }
+    await click("Apply feedback");
+    await expect(tree.getByRole("heading", { name: "Solved" })).toBeVisible();
+    await expect(tiles).toHaveCount(0);
+    await click("Back");
+    await expect(tiles).toHaveCount(5);
+    await click("Root");
+    for (let i = 0; i < 3; i++) await tiles.first().click();
+    await expect(tiles.first()).toHaveClass("B");
+    await target.fill("tears");
+    await expect(
+      page.getByText("Fallback solver · Solved in 2/6"),
+    ).toBeVisible();
+    await tree.getByText(/All feedback branches/).click();
+    await click("GYYYY");
+    await expect(tree).toContainText("Feedback for TEARS");
+    await dictionary.selectOption("legacy");
+    await expect(page.getByRole("alert")).toContainText("outside Legacy");
+    await expect(tree).toContainText("Turn 1");
+    await target.fill("aster");
+    await dictionary.selectOption("combined");
+    await expect(page.getByText(/One-turn solver · Solved/)).toBeVisible();
+    await dictionary.selectOption("all");
+    await expect(tree).toContainText("Feedback for TARES");
+    await dictionary.selectOption("weighted");
+    await expect(tree).toContainText("%");
+    await expect(page.getByText(/One-turn solver · Solved/)).toBeVisible();
+    await click("Turn 2");
+    await expect(tree).toContainText("Feedback for ASTER");
+    await click("Continue in Assistant");
+    await expect(dictionary).toHaveValue("weighted");
+    await expect(page.locator(".bigword")).toHaveText("ASTER");
+    await click("Review game");
+    await expect(page.locator(".review-turn")).toContainText("weighted");
+    await click("Save game");
+    await dictionary.selectOption("auto");
+    await click("History");
+    await page.getByRole("button", { name: /Weighted adaptive/ }).click();
+    await expect(dictionary).toHaveValue("weighted");
+    await page.reload();
+    await expect(dictionary).toHaveValue("weighted");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    expect(errors).toEqual([]);
+  });

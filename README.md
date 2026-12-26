@@ -16,7 +16,7 @@ assistant for games in progress, and a way to separate decision quality from luc
 | Version | How to start | Where the solver runs |
 |---|---|---|
 | [Website](https://shaikhshp.github.io/wordle-lab/) | Open the link on a phone or computer. | Your browser loads both saved strategies and runs additional searches in TypeScript. |
-| [Native desktop](#native-desktop-app) | Download the source, install the Python dependencies and run `python desktop.py`. | Qt reads the saved strategies directly. The first exact search or review that needs a matrix can trigger a local Rust build. |
+| [Native desktop](#native-desktop-app) | Download the source, install the Python dependencies and run `python desktop.py`. | Qt reads the saved strategies directly. Rust builds on demand for legacy and automatic exact searches. |
 | [Command line](#command-line-setup) | Download the source and run the Python commands. | The Python launcher compiles the Rust solver on demand. The starter analyzer and review commands also work with Python alone. |
 
 Both [saved policies](outputs/) and the [Rust source](solver_core/src/) are
@@ -50,10 +50,11 @@ collapsed.
 - **Starters** filters 14,855 words, compares up to five and exports the
   filtered rows as CSV. Select a word again to remove it. Weight changes
   affect the composite ranking only. The desktop editor uses **Apply**.
-- **Solver** follows the saved decision tree. Enter a legacy answer or
-  choose a past puzzle, then select a turn to inspect the other possible
-  clues. Use **Root** to return to the opener. Answers outside the certified
-  set can be studied in Review.
+- **Solver** replays a target word or a past puzzle. Select a turn to
+  explore a different branch. Tap each letter to cycle gray → yellow → green
+  → gray, check the matching count and choose **Apply feedback**. You can
+  also select a branch from the list. **Back** undoes one turn, **Root**
+  returns to the opener and **Continue in Assistant** transfers your clues.
 - **Review** accepts guesses in order or word/feedback pairs. Try
   `tarse cigar`, then select any row on either board to compare the top
   guesses or reveal the remaining answers. Use **Save game** to keep your result.
@@ -62,6 +63,52 @@ collapsed.
   browser data. Import it into the other client to move between devices.
 - **Settings** controls appearance and clue visibility. Desktop settings
   also control CPU threads, memory budget and native maintenance jobs.
+
+### Choosing an answer dictionary
+
+In **Assistant**, **Solver** and **Review**, the selector next to Normal / Hard
+changes which words may be answers. All five modes allow the same guesses
+subject to hard-mode clues. The starter table uses the original 2,309 answers.
+The clients remember your choice. Games saved before this feature open in
+Automatic. Changing the dictionary rechecks Assistant clues, resets the Solver
+tree and clears the previous review scores.
+
+| Dictionary | CLI key | Possible answers |
+|---|---|---|
+| Automatic (default) | `auto` | Start with legacy answers. When none match all clues, try the archive, then the full accepted vocabulary. |
+| Legacy | `legacy` | Only the 2,309 answers used to certify the saved policies. Incompatible clues produce an error. |
+| Legacy + historical | `combined` | The union of legacy answers and past solutions from turn one, each counted once. |
+| All accepted | `all` | All accepted guesses plus any archive-only words, with equal odds. |
+| Weighted adaptive | `weighted` | The same broad pool with estimated starting probabilities that update after each clue. |
+
+Try **TARSE** in Automatic with **YYYYY**. The legacy pool is empty and the
+archive supplies **ASTER**. In All accepted, four words fit that pattern.
+Try **GYYYY** for **TEARS**, an accepted word outside the bundled legacy
+and historical lists. Automatic only widens the pool when needed. If you
+want to include new answers even when legacy candidates still fit, choose
+All accepted or Weighted adaptive. A replay uses its target only to generate
+feedback. The solver makes its decision before seeing those tiles.
+
+#### How weighted answers work
+
+The model assigns 100 units to each unused legacy word, 4 to each past
+solution (including legacy repeats), and 1 to each other word. These are
+estimates from the 365 archived puzzles ending December 24, 2026. For each
+day, group membership uses only earlier results. The calculation divides
+each group's wins by the sum of its daily word counts. The three rates were 269/197,501,
+34/663,034 and 62/4,561,540. Dividing by the smallest rate gives approximately
+100, 4 and 1. These estimates describe the archive. Actual NYT odds are unknown.
+Archive updates change which group a word belongs to. Historical replays
+use the currently loaded archive, which may include the puzzle being replayed.
+
+Each clue removes incompatible answers. Divide each survivor's weight by
+the sum of all surviving weights to get its new probability. Candidate counts
+still count unique words. Solver shows the probability of each feedback
+branch. For example, if a 4-unit word and three 1-unit words remain, the
+first has a 4/7 chance. The one-turn ranking, expected words left, luck
+and exact expected guesses all use those probabilities. Last-turn skill
+is the word's winning probability divided by the best available probability,
+scaled to 100.
 
 ### Which recommendation am I seeing?
 
@@ -73,13 +120,19 @@ collapsed.
 
 The browser checks saved states first. For other states it can run a bounded
 recursive search in a Web Worker. Choose 1, 10 or 60 seconds. You can stop
-the calculation. Native **Run exact search** uses the Rust engine. On the
-desktop the 10/60-second options apply to fallback searches. A legacy
-deviation may take longer. Use **Compare one-turn picks** for a fast estimate.
+the calculation. Native **Run exact search** uses Rust for Automatic and
+Legacy. The desktop 10/60-second options apply to fallback searches and the
+three expanded pools. A legacy deviation may take longer. Use **Compare
+one-turn picks** for a fast estimate.
 
-The assistant first tries the pinned 2,309 answers. When those run out, it
-tries past solutions, then the accepted vocabulary. It can still favor a
-legacy answer while a real answer outside that pool fits the same clues.
+The expanded pools use one-turn recommendations for Solver replays and
+Review. To attempt a proof for a position, open it in Assistant and choose
+exact search. Custom dictionary searches run in a Python worker on desktop
+and in a TypeScript worker on the web, using an in-memory cache. They minimize
+weighted or uniform expected guesses subject to the same six-turn limit.
+Every possible answer must still be solvable. A timeout leaves the position
+uncertified. The original policy files and Rust checkpoints stay separate.
+
 No public future-answer pool is assumed. The historical archive contains
 past spoilers. The website uses a data snapshot and never asks for today's
 answer to generate a suggestion.
@@ -172,6 +225,7 @@ Only the production build registers the offline worker.
 | `desktop.py`, `desktop_engine.py` | Qt windows, local settings, background work and Rust process control |
 | `web/src/` | React, TypeScript, worker search, scoring and game review |
 | `game_data.py` | Shared dataset validation, policy replay and browser export |
+| `wordle_dictionary.py`, `wordle_decisions.py` | Answer pools, prior weights, replay and custom dictionary search |
 | `solver_core/` | Rust dynamic programming, feedback, checkpoints and policy verification |
 | `wordle_analyzer.py`, `wordle_review.py` | Python reference metrics and game reviews |
 | `wordle_solver.py` | Python command line and engine launcher |
@@ -200,7 +254,26 @@ subproblems in `work/solver-cache`. Running the same command resumes from that
 checkpoint. The default memory budget is 14 GB and can be changed with
 `--memory-gb`. Normal and hard mode are built sequentially.
 
-Use `play` to follow either policy interactively.
+Use `play` to follow either policy interactively. The `play`, `suggest` and
+`review` commands take the [dictionary keys](#choosing-an-answer-dictionary)
+above. The default is `auto`.
+
+```bash
+python wordle_solver.py suggest --dictionary weighted --history tarse:YYYYY
+python wordle_solver.py suggest --dictionary all --fallback-strategy heuristic
+python wordle_solver.py play --dictionary combined --mode hard
+```
+
+For `combined`, `all` and `weighted`, the default strategy attempts a bounded
+exact search at ten or fewer candidates and uses a one-turn ranking for larger
+sets. Use `--fallback-timeout SECONDS` to adjust the default 10-second budget.
+Use `--fallback-strategy heuristic` for a quick pick or `--fallback-strategy exact`
+for an unlimited search on a small position. The Python search for these
+pools has no persistent checkpoints. Avoid an unlimited full-dictionary
+search. Rust build and verification commands still target the pinned lists
+unless you supply custom files.
+
+For the default Automatic mode, run either command below.
 
 ```bash
 python wordle_solver.py play --mode normal
@@ -311,8 +384,8 @@ up to five legal guesses ranked by one-turn skill. A check mark identifies
 the played word when it makes the list. **Avg left** and **Worst** describe
 how many answers would remain on average and in the largest unsolved group.
 Every ranking uses just the clues **before** the selected guess on that board.
-On the last turn all possible answers tie, so the list shows the first five
-alphabetically. A forced finish shows just one word.
+On the last turn equally likely answers tie. Weighted adaptive ranks the most
+probable first. Alphabetical order breaks ties. A forced finish shows just one word.
 
 Expand **Remaining answers** to see all words matching the feedback **after**
 the selected guess. The list closes when you change turns. For example, with
@@ -330,15 +403,16 @@ feedback and the complete `remaining` list.
 
 ```bash
 python wordle_solver.py review --played crane slate aster
+python wordle_solver.py review --dictionary weighted --played tarse aster
 python wordle_solver.py review --played tarse cigar --show-remaining
 python wordle_solver.py review --mode hard --played salet asset
 python wordle_solver.py review --played tarse brond --answer cigar
 python wordle_solver.py review --history 'crane:BYYBY,slate:YBYYY'
 ```
 
-These are independent scores. Each turn starts with the first nonempty
-pool matching previous clues (legacy, historical, then accepted). All
-words in that pool have equal weight. A green win leaves zero candidates.
+These are independent scores. Each turn starts with the selected dictionary
+filtered by previous clues. Each word has equal weight except in Weighted
+adaptive. A green win leaves zero candidates.
 
 - **Skill** measures one-turn progress. For each legal guess, group answers
   by feedback. Average log₂(1 + remaining candidates) over all answers.
@@ -346,7 +420,7 @@ words in that pool have equal weight. A green win leaves zero candidates.
   Zero progress scores 0 and the best legal reduction scores 100.
   The table ranks guesses by this measure, breaking ties by average remaining,
   worst remaining, candidate membership, then alphabetical order. On turn
-  six or with one candidate, only a possible solution scores 100.
+  six or with one candidate, only the highest-probability answers score 100.
 - **Luck** measures the percentage of answers that would leave more words
   than your actual feedback, plus half the percentage tied. Higher is
   luckier. If feedback forces a dictionary switch, the new count is shown
@@ -361,7 +435,9 @@ words in that pool have equal weight. A green win leaves zero candidates.
   one-turn picks throughout. These replays can end unsolved at turn six.
 
 Reviews run offline and read existing feedback matrices when available.
-Without a matrix, direct feedback calculation can be much slower.
+Without a matrix, the native app can score many answers together using
+byte-packed feedback. Cached opening rankings are used only with matching
+word lists. The web export recalculates missing rankings after archive updates.
 
 ## Starter analyzer quick start
 

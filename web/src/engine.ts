@@ -1,4 +1,24 @@
 export type Mode = "normal" | "hard";
+export const dictionaries = {
+  auto: "Automatic",
+  legacy: "Legacy",
+  combined: "Legacy + historical",
+  all: "All accepted",
+  weighted: "Weighted adaptive",
+} as const;
+export type Dictionary = keyof typeof dictionaries;
+export const descriptions: Record<Dictionary, string> = {
+  auto: "Start with legacy answers. If none fit, try past solutions, then all accepted words.",
+  legacy: "Only the 2,309 answers covered by the saved policies.",
+  combined: "Legacy and historical answers together, counting each word once.",
+  all: "Every accepted word and past solution has equal weight.",
+  weighted:
+    "Starting weights per word · 100× unused legacy, 4× past solutions, 1× other accepted. Clues update the odds.",
+};
+export type Prior = ReadonlyMap<string, number>;
+export const weight = (word: string, prior?: Prior) => prior?.get(word) ?? 1;
+export const mass = (pool: string[], prior?: Prior) =>
+  prior ? pool.reduce((sum, a) => sum + weight(a, prior), 0) : pool.length;
 export type Move = [string, string];
 export type Rank = [
   string,
@@ -24,6 +44,7 @@ export type Data = {
   answers: string[];
   guesses: string[];
   openingPicks: string[] | null;
+  openings: Record<Dictionary, string[] | null>;
   history: string[];
   dates: Record<string, string>;
   ranks: Rank[];
@@ -134,10 +155,56 @@ export function allowed(word: string, c: ReturnType<typeof constraints>) {
 export const vocabulary = (d: Data) => [
   ...new Set([...d.guesses, ...d.history]),
 ];
-export function state(d: Data, mode: Mode, moves: Move[]) {
+export function poolsFor(
+  d: Data,
+  dictionary: Dictionary,
+  accepted = vocabulary(d),
+): Record<string, string[]> {
+  switch (dictionary) {
+    case "auto":
+      return { legacy: d.answers, historical: d.history, accepted };
+    case "legacy":
+      return { legacy: d.answers };
+    case "combined":
+      return { combined: [...new Set([...d.answers, ...d.history])] };
+    case "all":
+      return { accepted };
+    case "weighted":
+      return { weighted: accepted };
+  }
+}
+export function checkTarget(d: Data, dictionary: Dictionary, word: string) {
+  const accepted = vocabulary(d);
+  if (!accepted.includes(word))
+    throw Error("Unknown solution. Choose an accepted word or past solution.");
+  if (
+    !Object.values(poolsFor(d, dictionary, accepted)).some((pool) =>
+      pool.includes(word),
+    )
+  )
+    throw Error(
+      word.toUpperCase() +
+        " is outside " +
+        dictionaries[dictionary] +
+        ". Choose Automatic or All accepted.",
+    );
+}
+export function state(
+  d: Data,
+  mode: Mode,
+  moves: Move[],
+  dictionary: Dictionary = "auto",
+) {
   if (moves.length > 6) throw Error("Only six turns are available.");
   const accepted = vocabulary(d);
-  const pools = { legacy: d.answers, historical: d.history, accepted };
+  const pools = poolsFor(d, dictionary, accepted);
+  const prior =
+    dictionary === "weighted"
+      ? new Map<string, number>([
+          ...d.answers.map((a) => [a, 100] as const),
+          ...d.history.map((a) => [a, 4] as const),
+        ])
+      : undefined;
   let solved = false;
   for (const [i, [g, t]] of moves.entries()) {
     if (solved) throw Error("The puzzle was already solved.");
@@ -145,23 +212,31 @@ export function state(d: Data, mode: Mode, moves: Move[]) {
       throw Error("Unknown guess on turn " + (i + 1) + ".");
     if (mode === "hard" && !allowed(g, constraints(moves.slice(0, i))))
       throw Error("Turn " + (i + 1) + " breaks hard-mode clues.");
-    normalize(t);
-    const matches = (a: string) => tiles(feedback(g, a)) === t;
-    for (const k of ["legacy", "historical", "accepted"] as const)
-      pools[k] = pools[k].filter(matches);
-    if (!pools.accepted.length)
+    const pattern = normalize(t);
+    const code = [...pattern].reduce(
+      (v, x, j) => v + "BYG".indexOf(x) * 3 ** j,
+      0,
+    );
+    for (const k of Object.keys(pools))
+      pools[k] = pools[k].filter((a) => feedback(g, a) === code);
+    if (!Object.values(pools).some((words) => words.length)) {
+      if (dictionary === "legacy" || dictionary === "combined")
+        throw Error(
+          "No " +
+            dictionaries[dictionary] +
+            " answer matches turn " +
+            (i + 1) +
+            " and earlier clues. Check the tiles or choose All accepted.",
+        );
       throw Error(
         "No words match turn " +
           (i + 1) +
           " and the earlier clues. Check the tiles.",
       );
-    solved = t === "GGGGG";
+    }
+    solved = pattern === "GGGGG";
   }
-  const tier = pools.legacy.length
-    ? "legacy"
-    : pools.historical.length
-      ? "historical"
-      : "accepted";
+  const tier = Object.keys(pools).find((k) => pools[k].length)!;
   const candidates = pools[tier],
     c = constraints(moves);
   const node =
@@ -180,6 +255,10 @@ export function state(d: Data, mode: Mode, moves: Move[]) {
   return {
     tier,
     candidates,
+    prior,
+    totalMass: mass(candidates, prior),
+    // In Automatic, allow a branch that only exists in a fallback pool.
+    branchPool: pools.accepted ?? candidates,
     node,
     solved,
     legal: mode === "normal" ? accepted : accepted.filter((w) => allowed(w, c)),
@@ -210,42 +289,44 @@ export function groups(g: string, pool: string[]) {
   }
   return [...buckets].sort((a, b) => b[1].length - a[1].length || a[0] - b[0]);
 }
-function measure(g: string, pool: string[]) {
-  const b = new Uint16Array(243);
-  for (const a of pool) b[feedback(g, a)]++;
+function measure(g: string, pool: string[], weights?: number[]) {
+  const counts = new Uint16Array(243),
+    masses = weights ? new Uint32Array(243) : counts;
+  for (let i = 0; i < pool.length; i++) {
+    const code = feedback(g, pool[i]);
+    counts[code]++;
+    if (weights) masses[code] += weights[i];
+  }
   let cost = 0,
     mean = 0,
-    worst = 0;
+    worst = 0,
+    total = masses[242];
   for (let i = 0; i < 242; i++) {
-    const k = b[i];
+    const k = counts[i];
     if (k) {
-      cost += k * Math.log2(k + 1);
-      mean += k * k;
+      total += masses[i];
+      cost += masses[i] * Math.log2(k + 1);
+      mean += masses[i] * k;
       worst = Math.max(worst, k);
     }
   }
-  return {
-    g,
-    cost: cost / pool.length,
-    mean: mean / pool.length,
-    worst,
-    win: b[242],
-  };
+  return { g, cost: cost / total, mean: mean / total, worst, win: masses[242] };
 }
 export function alternatives(
   candidates: string[],
   legal: string[],
   last: boolean,
+  prior?: Prior,
 ) {
+  const weights = prior ? candidates.map((a) => weight(a, prior)) : undefined;
   if (last || candidates.length === 1) {
-    // Every remaining answer has the same chance to win on the last try.
     return [...candidates]
-      .sort()
+      .sort((a, b) => weight(b, prior) - weight(a, prior) || a.localeCompare(b))
       .slice(0, 5)
-      .map((g) => measure(g, candidates));
+      .map((g) => measure(g, candidates, weights));
   }
   return legal
-    .map((g) => measure(g, candidates))
+    .map((g) => measure(g, candidates, weights))
     .sort(
       (a, b) =>
         Math.round(a.cost * 1e12) - Math.round(b.cost * 1e12) ||
@@ -256,6 +337,43 @@ export function alternatives(
     )
     .slice(0, 5);
 }
+
+export function picks(
+  d: Data,
+  dictionary: Dictionary,
+  before: ReturnType<typeof state>,
+  index: number,
+) {
+  const opening = index === 0 ? d.openings?.[dictionary] : null;
+  return alternatives(
+    before.candidates,
+    opening ?? before.legal,
+    index === 5,
+    before.prior,
+  );
+}
+
+// Guess selection never receives the target. It is used only to produce tiles.
+export function simulate(
+  d: Data,
+  mode: Mode,
+  answer: string,
+  dictionary: Dictionary = "auto",
+) {
+  checkTarget(d, dictionary, answer);
+  const moves: Move[] = [];
+  while (moves.length < 6) {
+    const s = state(d, mode, moves, dictionary);
+    const g = s.node
+      ? d.guesses[s.node.best_guess]
+      : picks(d, dictionary, s, moves.length)[0].g;
+    const t = tiles(feedback(g, answer));
+    moves.push([g, t]);
+    if (t === "GGGGG") break;
+  }
+  return moves;
+}
+
 export function parseInput(
   text: string,
   solution: string,
@@ -287,6 +405,7 @@ export function parseInput(
   };
 }
 export type RecordGame = {
+  dictionary?: Dictionary;
   mode: Mode;
   text: string;
   answer: string;
@@ -296,14 +415,19 @@ export type RecordGame = {
   count: number;
   outcome: string;
 };
-export function review(d: Data, mode: Mode, text: string, solution: string) {
+export function review(
+  d: Data,
+  mode: Mode,
+  text: string,
+  solution: string,
+  dictionary: Dictionary = "auto",
+) {
   const { moves, answer } = parseInput(text, solution);
-  if (answer && !vocabulary(d).includes(answer))
-    throw Error("Unknown solution.");
+  if (answer) checkTarget(d, dictionary, answer);
   const rankings = new Map<string, ReturnType<typeof alternatives>>();
   function analyzeLine(played: Move[] | null) {
     const history: Move[] = [];
-    let before = state(d, mode, []);
+    let before = state(d, mode, [], dictionary);
     // Only the selected move gets evaluated against the actual feedback.
     const turn = (i: number) => {
       const pool = before.candidates;
@@ -312,9 +436,7 @@ export function review(d: Data, mode: Mode, text: string, solution: string) {
       const key = JSON.stringify(history);
       let ranked = rankings.get(key);
       if (!ranked) {
-        const choices =
-          i === 0 && d.openingPicks ? d.openingPicks : before.legal;
-        ranked = alternatives(pool, choices, last);
+        ranked = picks(d, dictionary, before, i);
         rankings.set(key, ranked);
       }
       const best = ranked[0];
@@ -325,12 +447,16 @@ export function review(d: Data, mode: Mode, text: string, solution: string) {
           : best.g;
       const t = played ? played[i][1] : tiles(feedback(g, answer));
       history.push([g, t]);
-      const after = state(d, mode, history);
-      const actual = measure(g, pool);
+      const after = state(d, mode, history, dictionary);
+      const actual = measure(
+        g,
+        pool,
+        before.prior ? pool.map((a) => weight(a, before.prior)) : undefined,
+      );
       const baseline = Math.log2(n + 1);
       const scoreChoice = (x: ReturnType<typeof measure>) => {
         const value = last
-          ? x.win * 100
+          ? (x.win * 100) / best.win
           : (100 * (baseline - x.cost)) / (baseline - best.cost);
         return Math.min(100, Math.max(0, Math.round(value * 100) / 100));
       };
@@ -345,12 +471,12 @@ export function review(d: Data, mode: Mode, text: string, solution: string) {
             const size = k === 242 ? 0 : words.length;
             return (
               sum +
-              words.length *
+              mass(words, before.prior) *
                 (size > remaining ? 1 : size === remaining ? 0.5 : 0)
             );
           }, 0) *
             100) /
-          n;
+          before.totalMass;
       const tier = before.tier;
       before = after;
       return {
@@ -382,7 +508,9 @@ export function review(d: Data, mode: Mode, text: string, solution: string) {
   }
   const rows = analyzeLine(moves);
   const solver = answer ? analyzeLine(null) : [];
-  const certified = d.answers.includes(answer);
+  const certified =
+    (dictionary === "auto" || dictionary === "legacy") &&
+    d.answers.includes(answer);
   if (certified && solver.at(-1)?.t !== "GGGGG")
     throw Error("The saved policy could not solve this answer.");
   function average(metric: "skill" | "luck") {
@@ -399,6 +527,7 @@ export function review(d: Data, mode: Mode, text: string, solution: string) {
   }
   const record: RecordGame = {
     mode,
+    dictionary,
     text: moves.map((m) => m.join(":")).join(","),
     answer,
     date: new Date().toISOString().slice(0, 10),
@@ -413,4 +542,36 @@ export function review(d: Data, mode: Mode, text: string, solution: string) {
           : "unfinished",
   };
   return { record, rows, solver, certified };
+}
+
+// Partition every eligible tier independently. Automatic shows the first
+// nonempty tier for each pattern, including branches outside the saved tree.
+export function feedbackBranches(
+  d: Data,
+  s: ReturnType<typeof state>,
+  g: string,
+) {
+  const history = new Set(d.history);
+  const current = new Map(groups(g, s.candidates));
+  return groups(g, s.branchPool)
+    .map(([code, words]) => {
+      const active = current.get(code);
+      const past = !active ? words.filter((w) => history.has(w)) : [];
+      const tier = active ? s.tier : past.length ? "historical" : "accepted";
+      const count = active?.length || past.length || words.length;
+      const odds = active
+        ? " · " + ((100 * mass(active, s.prior)) / s.totalMass).toFixed(2) + "%"
+        : "";
+      return {
+        t: tiles(code),
+        count,
+        tier,
+        label: (code === 242 ? "Solved" : count + " " + tier) + odds,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.tier === s.tier) - Number(a.tier === s.tier) ||
+        b.count - a.count,
+    );
 }

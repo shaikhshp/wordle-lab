@@ -37,7 +37,9 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
 )
 
-from desktop_engine import parse, position, ranked
+from desktop_engine import ranked
+from wordle_decisions import parse, position, branches
+from wordle_dictionary import DICTIONARIES, DESCRIPTIONS
 from game_data import ROOT, dataset, replay
 from wordle_analyzer import feedback_tiles
 from wordle_solver import ENGINE, normalize_feedback
@@ -130,6 +132,21 @@ def clue_text(moves):
     return ",".join(g + ":" + t for g, t in moves)
 
 
+def paint_tiles(tiles, word, pattern):
+    for i, b in enumerate(tiles):
+        letter = word.upper().ljust(5, "·")[i]
+        mark = pattern[i]
+        b.setObjectName(mark)
+        b.setText(letter + "\n" + "−↔✓"["BYG".index(mark)])
+        b.setAccessibleName(f"Position {i + 1}, {letter}, {mark}")
+        b.style().unpolish(b)
+        b.style().polish(b)
+
+
+def game_key(g):
+    return g["mode"], g.get("dictionary", "auto"), g["text"], g["date"]
+
+
 def style(light, contrast):
     bg, surface, border, ink, dim, accent, button_text = (
         ("#eff1f5", "#ffffff", "#ccd0da", "#363849", "#585b70", "#086962", "#ffffff")
@@ -189,6 +206,14 @@ class Window(QMainWindow):
         self.edit = None
         self.mode = combo(["Normal", "Hard"])
         self.mode.setCurrentIndex(self.prefs.value("mode", 0, type=int))
+        self.dictionary = combo(list(DICTIONARIES.values()))
+        self.dictionary.setAccessibleName("Dictionary")
+        self.dictionary.setCurrentText(
+            DICTIONARIES.get(self.prefs.value("dictionary", "auto"), "Automatic")
+        )
+        self.dictionary_label = label("Dictionary", "sub")
+        self.dictionary_hint = label("", "sub")
+        self.previews = {}
         self.tabs = QTabWidget()
         self.process = None
         self.status = label("Ready", "sub")
@@ -218,16 +243,21 @@ class Window(QMainWindow):
                 logo,
                 label("Wordle Lab", "brand"),
                 None,
+                self.dictionary_label,
+                self.dictionary,
                 label("Game mode", "sub"),
                 self.mode,
             ),
+            self.dictionary_hint,
             self.tabs,
             row(self.status, None, self.stop),
             label("Sulaiman Shaikh · Independent of the New York Times", "sub"),
         )
         main.layout().setContentsMargins(22, 16, 22, 16)
-        main.layout().setStretch(1, 1)
+        main.layout().setStretch(2, 1)
         self.setCentralWidget(main)
+        self.tabs.currentChanged.connect(self.page_changed)
+        self.dictionary.currentIndexChanged.connect(self.mode_changed)
         self.mode.currentIndexChanged.connect(self.mode_changed)
         self.mode_changed()
         self.refresh_games()
@@ -235,12 +265,26 @@ class Window(QMainWindow):
     def current(self):
         return self.mode.currentText().lower()
 
+    def dictionary_key(self):
+        return list(DICTIONARIES)[self.dictionary.currentIndex()]
+
+    def page_changed(self, index):
+        for widget in [self.dictionary_label, self.dictionary, self.dictionary_hint]:
+            widget.setVisible(index in (0, 2, 3))
+        if index == 2:
+            self.show_tree()
+            self.show_path()
+        else:
+            self.stop_preview("tree")
+            self.stop_preview("route")
+
     def mode_changed(self):
+        self.prefs.setValue("dictionary", self.dictionary_key())
+        self.dictionary_hint.setText(DESCRIPTIONS[self.dictionary_key()])
         self.prefs.setValue("mode", self.mode.currentIndex())
         self.refresh()
         self.tree = []
-        self.show_tree()
-        self.show_path()
+        self.page_changed(self.tabs.currentIndex())
         self.invalidate_review()
 
     def theme(self):
@@ -268,11 +312,49 @@ class Window(QMainWindow):
             else:
                 self.process.kill()
 
+    def stop_preview(self, slot):
+        previous = self.previews.pop(slot, None)
+        if previous:
+            previous.kill()
+            previous.waitForFinished(1000)
+            previous.deleteLater()
+
+    def preview(self, slot, args, ready, error_label):
+        # Editing a replay target must never overwrite a newer tree or block
+        # the user's independently running exact search.
+        self.stop_preview(slot)
+        proc = QProcess(self)
+        self.previews[slot] = proc
+        proc.setWorkingDirectory(str(ROOT))
+
+        def finished(code):
+            if self.previews.get(slot) is not proc:
+                return
+            self.previews.pop(slot)
+            proc.deleteLater()
+            if code:
+                error_label.setText(
+                    bytes(proc.readAllStandardError())
+                    .decode(errors="replace")
+                    .strip()[-350:]
+                    or "Could not calculate this position."
+                )
+                return
+            ready(json.loads(bytes(proc.readAllStandardOutput())))
+
+        proc.finished.connect(lambda code, _: finished(code))
+        proc.errorOccurred.connect(
+            lambda e: finished(1) if e == QProcess.FailedToStart else None
+        )
+        proc.start(sys.executable, ["desktop_engine.py", *args])
+
     def closeEvent(self, event):
         if self.process:
             event.ignore()
             self.alert("Stop the current calculation before closing.")
         else:
+            for slot in list(self.previews):
+                self.stop_preview(slot)
             super().closeEvent(event)
 
     def launch(self, title, program, args, callback=None):
@@ -413,16 +495,7 @@ class Window(QMainWindow):
             p = normalize_feedback(self.marks.text())
         except ValueError:
             p = "BBBBB"
-        for i, b in enumerate(self.tiles):
-            b.setObjectName(p[i])
-            b.setText(
-                self.guess.text().upper().ljust(5, "·")[i]
-                + "\n"
-                + "−↔✓"["BYG".index(p[i])]
-            )
-            b.setAccessibleName(f"Position {i + 1}, {p[i]}")
-            b.style().unpolish(b)
-            b.style().polish(b)
+        paint_tiles(self.tiles, self.guess.text(), p)
 
     def cycle(self, i):
         p = "".join(b.objectName() for b in self.tiles)
@@ -450,7 +523,7 @@ class Window(QMainWindow):
 
     def commit(self, moves):
         try:
-            position(self.data, self.current(), moves)
+            position(self.data, self.current(), moves, self.dictionary_key())
         except ValueError as e:
             self.error.setText(str(e))
             return
@@ -463,6 +536,7 @@ class Window(QMainWindow):
         self.refresh()
 
     def refresh(self):
+        self.stop_preview("assistant")
         self.played.clear()
         self.played.addItems(
             [
@@ -479,16 +553,16 @@ class Window(QMainWindow):
         self.exact.setEnabled(False)
         self.more.setEnabled(False)
         try:
-            tier, pool, node, solved = position(self.data, self.current(), self.moves)
+            tier, pool, node, solved = position(
+                self.data, self.current(), self.moves, self.dictionary_key()
+            )
         except ValueError as e:
             self.error.setText(str(e))
             return
         self.reveal.setChecked(not self.hidden.isChecked())
         self.pool.setVisible(self.reveal.isChecked())
         self.pool.setPlainText("   ".join(pool).upper() if not solved else "")
-        self.info = (
-            f"{len(pool):,} {tier} candidates · {6 - len(self.moves)} turns left"
-        )
+        self.info = f"{len(pool):,} {tier} candidate{'s' if len(pool) != 1 else ''} · {6 - len(self.moves)} turns left"
         if solved or len(self.moves) == 6:
             self.explanation.setText("Solved!" if solved else "Turn limit reached.")
             return
@@ -505,6 +579,21 @@ class Window(QMainWindow):
                 self.info + "\nChoose exact search or compare one-turn picks."
             )
             self.exact.setEnabled(True)
+            dictionary = self.dictionary_key()
+            if not self.moves and self.data["openings"][dictionary]:
+                self.suggest(
+                    self.data["openings"][dictionary][0], "One-turn pick · no guarantee"
+                )
+            elif dictionary not in ("auto", "legacy") or tier != "legacy":
+                self.explanation.setText(self.info + "\nRanking legal guesses…")
+                self.preview(
+                    "assistant",
+                    ["choices", self.current(), clue_text(self.moves), dictionary],
+                    lambda rows: self.suggest(
+                        rows[0]["guess"], "One-turn pick · no guarantee"
+                    ),
+                    self.explanation,
+                )
 
     def suggest(self, g, why):
         self.pick.setText(g.upper() if g else "")
@@ -512,45 +601,74 @@ class Window(QMainWindow):
         self.explanation.setText(self.info + "\n" + why)
 
     def alternatives(self):
-        mode, moves = self.current(), self.moves
+        self.stop_preview("assistant")
+        mode, moves, dictionary = self.current(), self.moves, self.dictionary_key()
 
         def show(rows):
-            if mode != self.current() or moves != self.moves:
+            if (
+                mode != self.current()
+                or moves != self.moves
+                or dictionary != self.dictionary_key()
+            ):
                 return
             self.options.setText(
                 "Average left · worst case\n"
                 + "\n".join(
-                    f"{g.upper()}   {mean:.2f}   ·   {worst}"
-                    for _, mean, worst, _, g in rows
+                    f"{r['guess'].upper()}   {r['mean']:.2f}   ·   {r['worst']}"
+                    for r in rows
                 )
             )
             if not self.pick.text():
-                self.suggest(rows[0][-1], "One-turn heuristic · no guarantee")
+                self.suggest(rows[0]["guess"], "One-turn heuristic · no guarantee")
 
         self.launch(
             "Comparing moves",
             sys.executable,
-            ["desktop_engine.py", "choices", mode, clue_text(moves)],
+            ["desktop_engine.py", "choices", mode, clue_text(moves), dictionary],
             show,
         )
 
     def search(self):
-        mode, moves = self.current(), self.moves
+        self.stop_preview("assistant")
+        mode, moves, dictionary = self.current(), self.moves, self.dictionary_key()
         option = self.budget.currentIndex()
         if option == 3:
             self.alternatives()
             return
 
         def show(result):
-            if mode != self.current() or moves != self.moves:
+            if (
+                mode != self.current()
+                or moves != self.moves
+                or dictionary != self.dictionary_key()
+            ):
                 return
             why = result.get("message") or ""
             if result.get("expected_remaining_guesses") is not None:
                 why = f"Exact · {result['expected_remaining_guesses']:.3f} expected · {result['worst_remaining_depth']} worst"
             elif result.get("best_guess"):
                 why = "Heuristic · " + why
-            self.suggest(result.get("best_guess"), why)
+            best = result.get("best_guess")
+            if not best and self.pick.text():
+                best = self.pick.text()
+                why += " Showing a one-turn pick."
+            self.suggest(best, why)
 
+        if dictionary not in ("auto", "legacy"):
+            self.launch(
+                "Exact search",
+                sys.executable,
+                [
+                    "desktop_engine.py",
+                    "exact",
+                    mode,
+                    clue_text(moves),
+                    dictionary,
+                    str((10, 60, 0)[option]),
+                ],
+                show,
+            )
+            return
         args = [
             "suggest",
             "--mode",
@@ -625,6 +743,7 @@ class Window(QMainWindow):
         self.reweight()
         return box(
             label("Explore starters", "title"),
+            label("14,855 guesses · 2,309 legacy answers", "sub"),
             row(
                 self.query,
                 self.include,
@@ -762,49 +881,97 @@ class Window(QMainWindow):
         self.date.currentTextChanged.connect(
             lambda day: self.target.setText(self.data["dates"].get(day, "").upper())
         )
+        self.target.textEdited.connect(self.clear_date)
         self.path = QListWidget()
+        self.path.setMinimumHeight(165)
         self.path.itemClicked.connect(self.load_turn)
         self.target.textChanged.connect(self.show_path)
         self.other = label()
+        self.strategy = label("", "tag")
         self.summary = label()
-        self.branch = label("", "word")
+        self.branch = label("", "tag")
         self.branch_info = label()
         self.patterns = QListWidget()
+        self.patterns.setMinimumHeight(112)
+        self.patterns.setMaximumHeight(155)
         self.patterns.itemClicked.connect(self.choose_pattern)
+        self.tree_tiles = [button("", lambda i=i: self.cycle_tree(i)) for i in range(5)]
+        self.apply = button("Apply feedback", self.apply_tree, "primary")
+        self.feedback_hint = label("", "sub")
+        self.tree_history = label("", "sub")
+        self.tile_editor = box(
+            self.branch,
+            row(*self.tree_tiles),
+            label("Tap a letter to cycle   − absent   ↔ misplaced   ✓ correct", "sub"),
+            row(self.apply, self.feedback_hint),
+            label("Or select a feedback branch", "sub"),
+            self.patterns,
+        )
         self.tree = []
-        return box(
-            label("Explore the decision tree", "title"),
-            row(
-                panel(
-                    label("SAVED POLICY", "tag"),
-                    self.summary,
-                    row(self.target, self.date),
-                    label("Select a turn to explore", "sub"),
-                    self.path,
-                    self.other,
-                ),
-                panel(
-                    row(
-                        button("Back", lambda: self.set_tree(self.tree[:-1])),
-                        button("Root", lambda: self.set_tree([])),
-                    ),
-                    self.branch,
-                    self.branch_info,
-                    label("Select a feedback branch", "sub"),
-                    self.patterns,
-                    button("Continue in Assistant", self.from_tree, "primary"),
-                ),
+        self.route = []
+        self.back = button("Back", lambda: self.set_tree(self.tree[:-1]))
+        columns = row(
+            panel(
+                self.strategy,
+                self.summary,
+                label("Replay a solution", "tag"),
+                row(self.target, self.date),
+                label("Select a turn to explore", "sub"),
+                self.path,
+                self.other,
+            ),
+            panel(
+                row(self.back, button("Root", lambda: self.set_tree([]))),
+                self.tree_history,
+                self.branch_info,
+                self.tile_editor,
+                button("Continue in Assistant", self.from_tree),
             ),
         )
+        for col in range(2):
+            columns.layout().setStretch(col, 1)
+        return box(label("Explore the decision tree", "title"), columns)
+
+    def clear_date(self):
+        self.date.blockSignals(True)
+        self.date.setCurrentIndex(0)
+        self.date.blockSignals(False)
 
     def set_tree(self, moves):
+        try:
+            snapshot = position(
+                self.data,
+                self.current(),
+                moves,
+                self.dictionary_key(),
+                include_pools=True,
+            )
+        except ValueError as error:
+            self.feedback_hint.setText(str(error))
+            return
         self.tree = moves
-        self.show_tree()
+        self.show_tree(snapshot)
 
     def choose_pattern(self, item):
-        t = item.text().split()[0]
-        if t != "GGGGG":
-            self.set_tree(self.tree + [(self.branch.text().lower(), t)])
+        self.apply_tree(item.text().split()[0])
+
+    def apply_tree(self, marks=None):
+        if self.tree_guess:
+            self.set_tree(self.tree + [(self.tree_guess, marks or self.pattern)])
+
+    def cycle_tree(self, i):
+        self.pattern = (
+            self.pattern[:i]
+            + "YGB"["BYG".index(self.pattern[i])]
+            + self.pattern[i + 1 :]
+        )
+        self.paint_tree()
+
+    def paint_tree(self):
+        paint_tiles(self.tree_tiles, self.tree_guess, self.pattern)
+        self.feedback_hint.setText(
+            f"{self.pattern} · {self.branch_list.get(self.pattern, 'No match')}"
+        )
 
     def from_tree(self):
         if (
@@ -818,41 +985,111 @@ class Window(QMainWindow):
         self.commit(self.tree.copy())
         self.tabs.setCurrentIndex(0)
 
-    def show_tree(self):
-        mode = self.current()
+    def show_tree(self, snapshot=None):
+        self.stop_preview("tree")
+        mode, dictionary = self.current(), self.dictionary_key()
         s = self.data["policies"][mode]["summary"]
-        self.summary.setText(
-            f"{s['optimal_opener'].upper()}   ·   {s['expected_guesses']:.4f} mean   ·   {s['worst_case_guesses']} worst\nTurns 1–6     "
-            + "   /   ".join(str(s["turn_histogram"][str(i)]) for i in range(1, 7))
+        if dictionary in ("auto", "legacy"):
+            self.strategy.setText("OPTIMAL POLICY · 2,309 LEGACY ANSWERS")
+            self.summary.setText(
+                f"{s['optimal_opener'].upper()}   ·   {s['expected_guesses']:.4f} mean   ·   {s['worst_case_guesses']} worst\nTurns 1–6     "
+                + "   /   ".join(str(s["turn_histogram"][str(i)]) for i in range(1, 7))
+            )
+        else:
+            self.strategy.setText("ONE-TURN STRATEGY")
+            self.summary.setText(
+                "Ranks legal moves using the current pool. A six-turn finish is not guaranteed."
+            )
+        tier, pool, node, solved, pools = snapshot or position(
+            self.data, mode, self.tree, dictionary, include_pools=True
         )
-        _, pool, node, _ = position(self.data, mode, self.tree)
-        g = self.data["guesses"][node["best_guess"]]
-        self.branch.setText(g.upper())
-        self.branch_info.setText(
-            f"Turn {len(self.tree) + 1}   ·   {len(pool)} candidates\n{node['total_guesses'] / len(pool):.3f} expected   ·   {node['worst_depth']} worst"
+        self.tree_guess = ""
+        self.pattern = "BBBBB"
+        self.back.setEnabled(bool(self.tree))
+        self.tree_history.setText(
+            "   ·   ".join(g.upper() + " " + t for g, t in self.tree)
         )
+        self.tree_history.setVisible(bool(self.tree))
         self.patterns.clear()
-        for p, n in Counter(feedback_tiles(g, a) for a in pool).most_common():
-            self.patterns.addItem(
-                f"{p}      {n}    ·    {n / len(pool):.1%}"
-                if p != "GGGGG"
-                else "GGGGG   Solved"
+        self.tile_editor.hide()
+        if solved or len(self.tree) == 6:
+            self.branch_info.setText(
+                f"Solved in {len(self.tree)}/6"
+                if solved
+                else f"Turn limit reached · {len(pool)} candidates"
+            )
+            return
+        info = f"Turn {len(self.tree) + 1}   ·   {len(pool):,} {tier} candidate" + (
+            "s" if len(pool) != 1 else ""
+        )
+
+        def draw(guess, caption):
+            self.tree_guess = guess
+            self.branch.setText("FEEDBACK FOR " + guess.upper())
+            self.branch_info.setText(info + "\n" + caption)
+            self.branch_list = branches(self.data, dictionary, pools, guess)
+            self.patterns.addItems(
+                [f"{pattern}      {hint}" for pattern, hint in self.branch_list.items()]
+            )
+            self.paint_tree()
+            self.tile_editor.show()
+
+        if node:
+            draw(
+                self.data["guesses"][node["best_guess"]],
+                f"Saved policy · {node['total_guesses'] / len(pool):.3f} expected · {node['worst_depth']} worst",
+            )
+        elif len(pool) == 1:
+            draw(pool[0], "Forced finish")
+        elif not self.tree and self.data["openings"][dictionary]:
+            draw(self.data["openings"][dictionary][0], "One-turn pick")
+        else:
+            self.branch_info.setText(info + "\nRanking legal guesses…")
+            self.preview(
+                "tree",
+                ["choices", mode, clue_text(self.tree), dictionary],
+                lambda rows: draw(rows[0]["guess"], "One-turn pick"),
+                self.branch_info,
             )
 
     def show_path(self):
+        self.stop_preview("route")
         a = self.target.text().lower()
-        mode = self.current()
+        mode, dictionary = self.current(), self.dictionary_key()
         self.path.clear()
-        self.route = [
-            (g, feedback_tiles(g, a)) for g, _, _ in replay(self.data, mode, a)
-        ]
-        self.path.addItems([f"{g.upper()}      {t}" for g, t in self.route])
-        other = replay(self.data, "hard" if mode == "normal" else "normal", a)
-        self.other.setText(
-            "Other mode   " + " → ".join(g.upper() for g, _, _ in other)
-            if other
-            else "Choose a legacy answer for a certified replay."
-        )
+        self.route = []
+        if len(a) != 5:
+            self.other.setText("Enter a five-letter solution or choose a date.")
+            return
+
+        def display(route):
+            self.route = [tuple(step) for step in route]
+            self.path.addItems(
+                [
+                    f"Turn {i}      {g.upper()}      {t}"
+                    for i, (g, t) in enumerate(self.route, 1)
+                ]
+            )
+
+        if dictionary in ("auto", "legacy") and a in self.data["answers"]:
+            display(
+                [(g, feedback_tiles(g, a)) for g, _, _ in replay(self.data, mode, a)]
+            )
+            other = replay(self.data, "hard" if mode == "normal" else "normal", a)
+            self.other.setText(
+                "Optimal policy · Other mode   "
+                + " → ".join(g.upper() for g, _, _ in other)
+            )
+        elif self.tabs.currentIndex() == 2:
+            self.other.setText("Replaying…")
+
+            def ready(route):
+                display(route)
+                kind = "Fallback solver" if dictionary == "auto" else "One-turn solver"
+                outcome = "Solved" if route[-1][1] == "GGGGG" else "Unsolved"
+                self.other.setText(f"{kind} · {outcome} in {len(route)}/6")
+
+            self.preview("route", ["simulate", mode, a, dictionary], ready, self.other)
 
     def load_turn(self, item):
         self.set_tree(self.route[: self.path.row(item)])
@@ -971,6 +1208,7 @@ class Window(QMainWindow):
                 self.current(),
                 self.review_input.text().strip(),
                 self.solution.text().strip(),
+                self.dictionary_key(),
             ]
 
         args = inputs()
@@ -1023,7 +1261,7 @@ class Window(QMainWindow):
             {
                 "optimal": "The saved policy minimizes average turns. The table ranks immediate one-turn progress.",
                 "fallback": "Outside the certified set, the solver follows the saved policy until a dictionary switch, then uses one-turn picks.",
-                "one-turn": "No matching policy available. The solver uses one-turn picks.",
+                "one-turn": "The solver ranks one-turn picks for the selected dictionary. A six-turn finish is not guaranteed.",
                 None: "You can still explore guesses and answers for each turn.",
             }[kind]
         )
@@ -1081,26 +1319,33 @@ class Window(QMainWindow):
             self.alert("Analyze a game first.")
             return
         r = self.report
-        game = {k: r[k] for k in ("mode", "outcome", "skill", "luck")}
+        game = {k: r[k] for k in ("mode", "dictionary", "outcome", "skill", "luck")}
         game.update(
             text=clue_text([(t["guess"], t["feedback"]) for t in r["turns"]]),
             answer=r["answer"] or "",
             count=len(r["turns"]),
             date=date.today().isoformat(),
         )
-        self.games = [game] + [
-            g
-            for g in self.games
-            if (g["mode"], g["text"], g["date"])
-            != (game["mode"], game["text"], game["date"])
-        ]
+        self.games = [game] + [g for g in self.games if game_key(g) != game_key(game)]
         self.refresh_games()
         self.tabs.setCurrentIndex(4)
 
     def history(self):
         self.stats = label()
         self.game_list = table(
-            ["Date", "Mode", "Starter", "Outcome", "Turns", "Skill", "Luck"]
+            [
+                "Date",
+                "Mode",
+                "Dictionary",
+                "Starter",
+                "Outcome",
+                "Turns",
+                "Skill",
+                "Luck",
+            ]
+        )
+        self.game_list.horizontalHeader().setSectionResizeMode(
+            2, QHeaderView.ResizeToContents
         )
         self.game_list.cellDoubleClicked.connect(self.reopen)
         return box(
@@ -1126,6 +1371,7 @@ class Window(QMainWindow):
                 (
                     g["date"],
                     g["mode"],
+                    DICTIONARIES[g.get("dictionary", "auto")],
                     g["text"][:5].upper(),
                     g["outcome"],
                     g["count"],
@@ -1159,6 +1405,7 @@ class Window(QMainWindow):
             return
         g = self.games[i]
         self.mode.setCurrentText(g["mode"].title())
+        self.dictionary.setCurrentText(DICTIONARIES[g.get("dictionary", "auto")])
         self.review_input.setText(g["text"])
         self.solution.setText(g["answer"])
         self.tabs.setCurrentIndex(3)
@@ -1186,6 +1433,7 @@ class Window(QMainWindow):
                 date.fromisoformat(g["date"])
                 if (
                     g["mode"] not in ("normal", "hard")
+                    or g.get("dictionary", "auto") not in DICTIONARIES
                     or g["outcome"] not in ("solved", "lost", "unfinished")
                     or not isinstance(g["answer"], str)
                     or not 1 <= g["count"] <= 6
@@ -1195,10 +1443,8 @@ class Window(QMainWindow):
                 for k in ("skill", "luck"):
                     if g[k] is not None and not 0 <= g[k] <= 100:
                         raise ValueError()
-            seen = {(g["mode"], g["date"], g["text"]) for g in self.games}
-            self.games.extend(
-                g for g in games if (g["mode"], g["date"], g["text"]) not in seen
-            )
+            seen = {game_key(g) for g in self.games}
+            self.games.extend(g for g in games if game_key(g) not in seen)
             self.refresh_games()
         except (OSError, TypeError, KeyError, ValueError, AttributeError):
             self.alert("Invalid game archive.")
@@ -1250,7 +1496,7 @@ class Window(QMainWindow):
                     self.memory,
                 ),
                 label(
-                    "Time choices in Assistant apply to fallback searches. Off-policy legacy searches run until completion or Stop. Heavy jobs may need hours and gigabytes.",
+                    "Time choices apply to broader dictionaries and fallback searches. Off-policy legacy searches run until completion or Stop. Rebuild policy always uses legacy answers.",
                     "sub",
                 ),
                 row(

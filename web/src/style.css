@@ -561,3 +561,48 @@ td button {
     min-height: 44px;
   }
 }
+.selectors {
+  display: flex;
+  gap: 8px;
+}
+.selectors select {
+  padding-inline: 8px;
+  font-size: 14px;
+}
+.dictionary-note {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.dictionary-note + .title {
+  padding-top: 16px;
+}
+.tree .row {
+  margin-block: 6px;
+}
+.tree .tiles button:hover {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.tree .row span {
+  font-size: 14px;
+  color: var(--muted);
+}
+@media (max-width: 1240px) {
+  nav {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 760px) {
+  .tree {
+    grid-row: 1;
+  }
+  .selectors:has([aria-label="Dictionary"]) {
+    width: 100%;
+  }
+  .selectors select:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+}

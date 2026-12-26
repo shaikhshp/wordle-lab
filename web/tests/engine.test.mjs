@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   weights,
+  simulate,
+  feedbackBranches,
   score,
   feedback,
   tiles,
@@ -127,4 +129,109 @@ test("bounded recursion respects turn limit", () => {
     );
     assert.equal(exact(a, a, [], mode, 0), "timeout");
   }
+});
+
+test("each answer pool keeps the same legal guesses and counts each word once", () => {
+  const pool = (dictionary, moves = []) =>
+    state(d, "normal", moves, dictionary);
+  assert.ok(pool("auto").node);
+  assert.ok(pool("legacy").node);
+  assert.equal(
+    pool("combined").candidates.length,
+    new Set([...d.answers, ...d.history]).size,
+  );
+  const accepted = new Set([...d.guesses, ...d.history]);
+  for (const key of ["combined", "all", "weighted"]) {
+    const s = pool(key);
+    assert.equal(s.node, undefined);
+    assert.deepEqual(new Set(s.legal), accepted);
+    if (key !== "combined") assert.deepEqual(new Set(s.candidates), accepted);
+  }
+  const clue = [["tarse", "YYYYY"]];
+  assert.throws(() => pool("legacy", clue), /All accepted/);
+  assert.ok(pool("combined", clue).candidates.includes("aster"));
+  assert.deepEqual(pool("all", clue).candidates, [
+    "arets",
+    "aster",
+    "resat",
+    "stear",
+  ]);
+  assert.deepEqual(
+    pool("weighted", clue).candidates,
+    pool("all", clue).candidates,
+  );
+  assert.equal(pool("weighted").prior.get("cigar"), 4);
+  const unused = d.answers.find((a) => !d.history.includes(a));
+  assert.equal(pool("weighted").prior.get(unused), 100);
+});
+
+test("Solver branches include archive and accepted-only results, with strict replay validation", () => {
+  const branches = feedbackBranches(d, state(d, "normal", []), "tarse");
+  const noHistory = { ...d, history: d.history.filter((a) => a !== "tears") };
+  assert.ok(branches.some((b) => b.t === "YYYYY" && b.tier === "historical"));
+  assert.deepEqual(simulate(d, "normal", "aster"), [
+    ["tarse", "YYYYY"],
+    ["aster", "GGGGG"],
+  ]);
+  assert.deepEqual(simulate(noHistory, "normal", "tears"), [
+    ["tarse", "GYYYY"],
+    ["tears", "GGGGG"],
+  ]);
+  assert.throws(
+    () => simulate(d, "normal", "aster", "legacy"),
+    /outside Legacy/,
+  );
+  assert.throws(
+    () => simulate(noHistory, "normal", "tears", "combined"),
+    /outside Legacy/,
+  );
+  assert.throws(() => simulate(d, "normal", "zzzzz"), /Unknown solution/);
+  assert.throws(() => state(d, "normal", [["tarse", "GGGGY"]]), /No words/);
+  for (const key of ["auto", "combined", "all", "weighted"]) {
+    const path = simulate(d, "hard", "aster", key);
+    assert.ok(path.length <= 6);
+    for (const [i, [guess, pattern]] of path.entries()) {
+      assert.equal(tiles(feedback(guess, "aster")), pattern);
+      assert.ok(allowed(guess, constraints(path.slice(0, i))));
+    }
+    const report = review(d, "hard", "aster", "", key);
+    assert.equal(report.certified, false);
+    assert.deepEqual(
+      report.solver.map((r) => [r.g, r.t]),
+      path,
+    );
+  }
+});
+
+test("weighted chances affect comparisons, final-turn odds and exact totals", () => {
+  const words = ["cigar", "rebut", "sissy"],
+    prior = new Map([
+      ["sissy", 100],
+      ["rebut", 4],
+    ]);
+  for (const mode of ["normal", "hard"]) {
+    assert.deepEqual(exact(words, words, [], mode, 500, prior), {
+      word: "sissy",
+      total: 110,
+      worst: 2,
+    });
+    assert.equal(
+      exact(words, words, Array(5).fill(["tarse", "BBBBB"]), mode, 500, prior),
+      null,
+    );
+  }
+  assert.deepEqual(
+    alternatives(words, words, true, prior).map((x) => x.g),
+    ["sissy", "rebut", "cigar"],
+  );
+  const r = review(d, "normal", "tarse aster", "", "weighted");
+  assert.equal(r.record.dictionary, "weighted");
+  assert.equal(r.certified, false);
+  assert.equal(r.rows[0].n, new Set([...d.guesses, ...d.history]).size);
+  assert.equal(r.rows[0].answers.length, 4);
+  const s = state(d, "normal", [["tarse", "YYYYY"]], "weighted");
+  const solved = feedbackBranches(d, s, "aster").find((b) => b.t === "GGGGG");
+  assert.ok(solved.label.includes((400 / s.totalMass).toFixed(2) + "%"));
+  assert.equal(r.rows[1].actual.win, 4);
+  assert.equal(r.rows[1].skill, 100);
 });

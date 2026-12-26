@@ -8,7 +8,8 @@ from pathlib import Path
 import zstandard
 
 from wordle_analyzer import load_words, feedback_code, ALL_GREEN
-from wordle_review import digest, legal, opening_picks
+from wordle_dictionary import DICTIONARIES, pools_for, prior_for
+from wordle_review import digest, legal, opening_for, top_guesses
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
@@ -92,15 +93,15 @@ def dataset():
         policies[mode] = dict(
             root=policy["root_node"], nodes=policy["nodes"], summary=summary
         )
+    accepted = list(dict.fromkeys(guesses + history))
+    openings = {
+        k: opening_for(k, guesses, answers, history, accepted) for k in DICTIONARIES
+    }
     return dict(
         answers=answers,
         guesses=guesses,
-        openingPicks=opening_picks(
-            meta["allowed_guesses_sha256"],
-            meta["answers_sha256"],
-            guesses,
-            list(dict.fromkeys(guesses + history)),
-        ),
+        openingPicks=openings["auto"],
+        openings=openings,
         history=history,
         dates=dates,
         ranks=ranks,
@@ -168,6 +169,19 @@ def verify(data):
 if __name__ == "__main__":
     data = dataset()
     verify(data)
+    # A daily history update can change the combined and weighted openers.
+    # Recompute them once on the build machine, never on the browser UI thread.
+    accepted = list(dict.fromkeys(data["guesses"] + data["history"]))
+    for name, picks in data["openings"].items():
+        if not picks:
+            answers, past = data["answers"], data["history"]
+            pool = next(iter(pools_for(name, answers, past, accepted).values()))
+            data["openings"][name] = [
+                r.guess
+                for r in top_guesses(
+                    pool, accepted, None, False, prior_for(name, answers, past)
+                )
+            ]
     out = ROOT / "web/public/dataset.json"
     out.parent.mkdir(exist_ok=True, parents=True)
     out.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")

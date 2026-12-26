@@ -1,4 +1,4 @@
-import { review, alternatives, state, type Data } from "./engine.ts";
+import { review, picks, simulate, state, type Data } from "./engine.ts";
 import { exact } from "./search.ts";
 let data: Data;
 self.onmessage = ({ data: msg }) => {
@@ -7,24 +7,31 @@ self.onmessage = ({ data: msg }) => {
       data = msg.data;
       return;
     }
-    const { type, mode, moves, seconds, text, answer } = msg;
+    const { type, mode, moves, seconds, text, answer, dictionary } = msg;
     if (type === "review") {
-      self.postMessage({ report: review(data, mode, text, answer) });
+      self.postMessage({
+        report: review(data, mode, text, answer, dictionary),
+      });
       return;
     }
-    const { candidates, legal } = state(data, mode, moves);
+    if (type === "simulate") {
+      self.postMessage({ path: simulate(data, mode, answer, dictionary) });
+      return;
+    }
+    const s = state(data, mode, moves, dictionary);
     if (type === "exact")
       self.postMessage({
-        proof: exact(candidates, legal, moves, mode, seconds * 1000),
-      });
-    else
-      self.postMessage({
-        choices: alternatives(
-          candidates,
-          !moves.length && data.openingPicks ? data.openingPicks : legal,
-          moves.length === 5,
+        proof: exact(
+          s.candidates,
+          s.legal,
+          moves,
+          mode,
+          seconds * 1000,
+          s.prior,
         ),
       });
+    else
+      self.postMessage({ choices: picks(data, dictionary, s, moves.length) });
   } catch (e) {
     self.postMessage({ error: (e as Error).message });
   }

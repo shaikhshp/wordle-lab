@@ -39,7 +39,7 @@ class DesktopTests(unittest.TestCase):
                     self.assertEqual(color.alpha(), 255)
             labels = w.findChildren(QLabel)
             (footer,) = [x for x in labels if "Sulaiman Shaikh" in x.text()]
-            self.assertIn("Independent from NYT", footer.text())
+            self.assertEqual(footer.text(), "Sulaiman Shaikh · Independent of the New York Times")
             self.assertFalse(w.tabs.isAncestorOf(footer))
             (credit,) = [x for x in labels if "AI assistance" in x.text()]
             self.assertTrue(w.settings_page.isAncestorOf(credit))

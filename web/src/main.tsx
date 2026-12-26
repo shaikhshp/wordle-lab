@@ -1392,7 +1392,9 @@ function App() {
             </>
           )}
         </main>
-        <footer className="wrap">Sulaiman Shaikh · Independent from NYT</footer>
+        <footer className="wrap">
+          Sulaiman Shaikh · Independent of the New York Times
+        </footer>
       </div>
     </ctx.Provider>
   );

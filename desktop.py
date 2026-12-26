@@ -218,7 +218,7 @@ class Window(QMainWindow):
             ),
             self.tabs,
             row(self.status, None, self.stop),
-            label("Sulaiman Shaikh   ·   Independent from NYT", "sub"),
+            label("Sulaiman Shaikh · Independent of the New York Times", "sub"),
         )
         main.layout().setContentsMargins(22, 16, 22, 16)
         main.layout().setStretch(1, 1)

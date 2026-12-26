@@ -9,6 +9,8 @@ for (const width of [390, 1250])
     await page.goto("/");
     await click("Use TARSE");
     const credits = page.getByText(/AI assistance/);
+    const footer = page.getByRole("contentinfo");
+    await expect(footer).toHaveText("Sulaiman Shaikh · Independent from NYT");
     await expect(credits).toHaveCount(0);
     await expect(page.locator(".brand img")).toHaveAttribute(
       "src",
@@ -30,9 +32,10 @@ for (const width of [390, 1250])
     await expect(
       page.getByRole("heading", { name: "About Wordle Lab" }),
     ).toBeVisible();
-    await expect(credits).toBeVisible();
-    await expect(page.locator(".about")).toContainText("Sulaiman Shaikh");
-    await expect(page.locator(".about")).toContainText("The New York Times");
+    await expect(
+      page.locator(".about").getByText(/AI assistance/),
+    ).toBeVisible();
+    await expect(footer).toHaveText("Sulaiman Shaikh · Independent from NYT");
     await page.getByText("Light theme").click();
     await click("Review");
     await expect(credits).toHaveCount(0);

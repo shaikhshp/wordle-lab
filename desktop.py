@@ -218,6 +218,7 @@ class Window(QMainWindow):
             ),
             self.tabs,
             row(self.status, None, self.stop),
+            label("Sulaiman Shaikh   ·   Independent from NYT", "sub"),
         )
         main.layout().setContentsMargins(22, 16, 22, 16)
         main.layout().setStretch(1, 1)
@@ -1136,7 +1137,6 @@ class Window(QMainWindow):
                     about_icon,
                     box(
                         label("About Wordle Lab", "tag"),
-                        label("A personal project by Sulaiman Shaikh. Independent of The New York Times."),
                         label(
                             "AI assistance included debugging and generating parts of the interface code.",
                             "sub",

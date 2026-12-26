@@ -1373,8 +1373,7 @@ function App() {
               <section className="panel about">
                 <img src="./recap.svg" alt="" width="72" height="72" />
                 <div>
-                  <h2>About Wordle Lab</h2>A personal project by Sulaiman
-                  Shaikh. Independent of The New York Times.
+                  <h2>About Wordle Lab</h2>
                   <p>
                     AI assistance included debugging and generating parts of the
                     interface code.
@@ -1393,6 +1392,7 @@ function App() {
             </>
           )}
         </main>
+        <footer className="wrap">Sulaiman Shaikh · Independent from NYT</footer>
       </div>
     </ctx.Provider>
   );

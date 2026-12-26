@@ -1,0 +1,59 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication
+
+from desktop import Window
+from desktop_engine import position, ranked
+from game_data import dataset
+
+
+class DesktopTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        cls.data = dataset()
+
+    def test_native_controls(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch(
+                "desktop.QSettings",
+                return_value=QSettings(tmp + "/prefs.ini", QSettings.IniFormat),
+            ),
+        ):
+            w = Window()
+            self.assertEqual(w.tabs.count(), 6)
+            self.assertEqual(w.pick.text(), "TARSE")
+            w.mode.setCurrentIndex(1)
+            self.assertEqual(w.pick.text(), "SALET")
+            w.mode.setCurrentIndex(0)
+            w.guess.setText("tarse")
+            w.marks.setText("BYYBB")
+            w.submit()
+            self.assertEqual(w.pick.text(), "BROND")
+            w.paste.setText("crane:BYYBY,slate:YBYYY")
+            w.import_moves()
+            self.assertEqual(w.pick.text(), "ASTER")
+            w.query.setText("raise")
+            self.assertEqual(w.ranks.rowCount(), 1)
+            w.compare(0, 0)
+            self.assertIn("RAISE", w.detail.toPlainText())
+            w.close()
+
+    def test_hard_path_and_contradiction(self):
+        tier, pool, node, _ = position(self.data, "hard", [("salet", "BYBBB")])
+        self.assertEqual((tier, len(pool)), ("legacy", 101))
+        self.assertEqual(self.data["guesses"][node["best_guess"]], "adorn")
+        with self.assertRaises(ValueError):
+            position(self.data, "normal", [("salet", "GGGGY")])
+
+    def test_ranking(self):
+        ref = dict((r[0], r[1]) for r in self.data["ranks"])
+        for word, score, *_ in ranked(self.data, [35, 35, 15, 8, 5, 2]):
+            self.assertAlmostEqual(score, ref[word])

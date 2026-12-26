@@ -1,0 +1,40 @@
+{
+  "policy_format_version": 1,
+  "engine_version": "1.1.0",
+  "status": "optimal-certified",
+  "mode": "normal",
+  "objective": "minimum uniform expected guesses subject to solving every answer within six turns",
+  "max_guesses": 6,
+  "answer_hash": "67213a671a9109f638b004dbfad7a7d5d9008d2b2b16a1e62c3f637602816e39",
+  "guess_hash": "95085f7ccfb85cf0cba6212b19a873d9e1cbb623c60c0355d17e4360580ac827",
+  "answer_count": 2309,
+  "guess_count": 14855,
+  "optimal_opener": "tarse",
+  "exact_total_guesses": 7883,
+  "expected_guesses": 3.4140320485058466,
+  "worst_case_guesses": 6,
+  "turn_histogram": {
+    "1": 0,
+    "2": 65,
+    "3": 1262,
+    "4": 944,
+    "5": 37,
+    "6": 1
+  },
+  "policy_node_count": 2448,
+  "exact_cache_record_count": 200901,
+  "root_lower_bound": 7883,
+  "root_upper_bound": 7883,
+  "runtime_seconds": 0.165303106,
+  "search_stats": {
+    "states_started": 0,
+    "states_completed": 0,
+    "actions_seeded": 0,
+    "actions_refined": 0,
+    "actions_pruned": 0,
+    "equivalent_actions_removed": 0,
+    "non_splitting_actions_removed": 0,
+    "max_recursion_depth": 0
+  },
+  "policy_sha256": "ec933707aa09123b3d79315f6c84b70888233c1809afc18a48f2f042237b1f5d"
+}

@@ -1,0 +1,436 @@
+# Wordle Lab
+
+**[Open Wordle Lab](https://shaikhshp.github.io/wordle-lab/)** · [Desktop setup](#native-desktop-app) · [Game reviews](#review-your-game) · [Development](#web-development)
+
+![Tests and deployment](https://github.com/shaikhshp/wordle-lab/actions/workflows/checks.yml/badge.svg)
+
+I started Wordle Lab to answer a question about my first guess. How much does a
+good starter actually tell me, and how much does that change the rest of a game?
+The project grew into a starter explorer, a six-turn recursive solver, an
+assistant for games in progress, and a way to separate decision quality from luck.
+
+**Author** · [Sulaiman Shaikh](https://github.com/shaikhshp). This is my
+personal project, developed with AI assistance for programming, tests and
+documentation. It is independent of The New York Times. The scores here are
+Wordle Lab's own measures.
+
+## Try a game
+
+Open **Assistant** in normal mode. Enter **TARSE** and set the marks to
+`BYYBB`. You should see **BROND** with 69 legacy candidates left. Add
+`BROND:BYBBB` to reach 10 candidates. You can also paste both turns at once
+using `tarse:BYYBB,brond:BYBBB`. Select an earlier row to correct it.
+
+| Mark | Meaning | Other inputs |
+|---|---|---|
+| B | Absent, or an extra copy | 0, ⬛, ⬜ |
+| Y | Present elsewhere | 1, 🟨, 🟦 |
+| G | Correct position | 2, 🟩, 🟧 |
+
+Greens consume letters first, then yellows use unmatched copies from left to
+right. A shared emoji grid alone lacks the guessed letters. Enter each word
+with its five marks. Candidate lists can reveal the solution, so they start
+collapsed.
+
+### The six screens
+
+- **Assistant** accepts your own guesses as well as the suggested one. Use
+  **Review game** to transfer clues without retyping.
+- **Starters** filters 14,855 words, compares up to five and exports the
+  filtered rows as CSV. Select a word again to remove it. Weight changes
+  affect the composite ranking only. The desktop editor uses **Apply**.
+- **Solver** follows the saved decision tree. Enter a legacy answer or
+  choose a past puzzle, then select a turn to inspect the other possible
+  clues. Use **Root** to return to the opener. Answers outside the certified
+  set can be studied in Review.
+- **Review** accepts guesses in order or word/feedback pairs. For example,
+  try `crane slate aster`. Specify the solution for a loss. Select a row on
+  desktop to see the reasoning. Use **Save game** to keep the result.
+- **History** tracks wins, guesses per win, skill and luck. Unfinished games
+  stay out of completed-game averages. Export a JSON backup before clearing
+  browser data. Import it into the other client to move between devices.
+- **Settings** controls appearance and clue visibility. Desktop settings
+  also control CPU threads, memory budget and native maintenance jobs.
+
+### Which recommendation am I seeing?
+
+| Label | What it means |
+|---|---|
+| Saved policy | The complete state matches a decision in the bundled optimal tree. |
+| Exact | A search finished for this state or only one answer remains. The guarantee applies to the active pool and remaining turns. |
+| One-turn / heuristic | A fast information-based pick. There is no six-turn guarantee. |
+
+The browser checks saved states first. For other states it can run a bounded
+recursive search in a Web Worker. Choose 1, 10 or 60 seconds. You can stop
+the calculation. Native **Run exact search** uses the Rust engine. On the
+desktop the 10/60-second options apply to fallback searches. A legacy
+deviation may take longer. Use **Compare one-turn picks** for a fast estimate.
+
+The assistant first tries the pinned 2,309 answers. When those run out, it
+tries past solutions, then the accepted vocabulary. It can still favor a
+legacy answer while a real answer outside that pool fits the same clues.
+No public future-answer pool is assumed. The historical archive contains
+past spoilers. The website uses a data snapshot and never asks for today's
+answer to generate a suggestion.
+
+## Native desktop app
+
+The desktop client uses **PySide6 / Qt Widgets**. It runs in its own window
+without a browser or local web server. Use a writable checkout, Python 3.11
+to 3.13 (3.13 tested), and a current stable [Rust toolchain](https://rustup.rs/)
+with Cargo for native computation. Install platform build tools for Rust
+if your OS requires them. On Linux you also need a graphical session and Qt
+platform libraries. No Node.js installation is needed for desktop.
+
+```bash
+git clone https://github.com/shaikhshp/wordle-lab.git
+cd wordle-lab
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python desktop.py
+```
+
+On Windows PowerShell, use `py -3.13 -m venv .venv` and
+`.\.venv\Scripts\Activate.ps1` instead of the Unix activation step.
+Run commands from the repository root. The first engine task may download
+and compile Rust dependencies. You do **not** need to rebuild the policies.
+Saved policy lookup, tree exploration and the ranking table work directly
+with the included data.
+
+If you want to prepare the engine and the optional broad matrix ahead of
+time, run `python wordle_solver.py prepare-fallback`. The standard matrix
+uses about 33 MiB, the broad matrix about 211 MiB. Full recursive builds
+can take hours and several GB of disk. Keep those out of version control.
+
+### Local data and privacy
+
+Guesses, scores and preferences stay in browser local storage or native
+Qt settings. The clients do not send your guesses to a solver service.
+GitHub Pages serves static files. Saved games do not sync automatically.
+Exported JSON includes actual guesses and may include solutions.
+The website caches the application after its first successful online load.
+Use your browser's install option where available. Close existing tabs and
+reopen online to pick up an updated service worker.
+
+## Web development
+
+Use Node.js 24 with npm and Python with `zstandard`. The exporter reads the
+pinned policy files, checks their hashes and replays both modes. It generates
+`web/public/dataset.json`, which is ignored by Git.
+
+```bash
+python game_data.py
+npm ci --prefix web
+npm --prefix web run dev
+```
+
+Open the development URL printed by Vite. For the deployable version run
+`npm --prefix web run build`. Serve `web/dist` over HTTP, for example with
+`python -m http.server 8080 --bind 127.0.0.1 --directory web/dist`.
+Only the production build registers the offline worker.
+
+### Architecture
+
+| File or directory | Responsibility |
+|---|---|
+| `desktop.py`, `desktop_engine.py` | Qt windows, local settings, background work and Rust process control |
+| `web/src/` | React, TypeScript, worker search, scoring and game review |
+| `game_data.py` | Shared dataset validation, policy replay and browser export |
+| `solver_core/` | Rust dynamic programming, feedback, checkpoints and policy verification |
+| `wordle_analyzer.py`, `wordle_review.py` | Python reference metrics and game reviews |
+| `wordle_solver.py` | Python command line and engine launcher |
+| `data/`, `outputs/` | Versioned dictionaries, dated archive, rankings, policies and summaries |
+| `work/` | Local compilation and search caches, never published |
+
+Browser calculations run in TypeScript. The included trees come from the
+native Rust engine. The website never downloads the redb databases.
+
+## Exact recursive solver
+
+The exact solver minimizes the average number of guesses over all candidate
+answers while requiring every answer to be solved within six turns. A compiled
+Rust engine performs the expensive dynamic-programming search; the Python command
+provides the user interface and builds the engine automatically.
+
+For research or a new dictionary, build both policies with the following
+command. This writes the output files, so keep separate paths for experiments.
+
+```bash
+python wordle_solver.py build --mode both
+```
+
+The full search is deliberately resumable. Pressing Ctrl+C leaves completed
+subproblems in `work/solver-cache`; running the same command resumes from that
+checkpoint. The default memory budget is 14 GB and can be changed with
+`--memory-gb`. Normal and hard mode are built sequentially.
+
+Once a policy is available, use it interactively:
+
+```bash
+python wordle_solver.py play --mode normal
+python wordle_solver.py play --mode hard
+```
+
+If feedback eliminates every legacy answer, the assistant permanently falls
+back to official historical solutions and then to all accepted words. In
+interactive play it asks whether to try an exact recovery for 10 seconds, 60
+seconds, without a deadline, or use an immediate heuristic. Exact fallback
+results are labeled separately from heuristic results.
+
+Prepare the broader accepted-word feedback matrix ahead of time if you expect
+to use exact fallback search. This is a one-time, potentially long operation:
+
+```bash
+python wordle_solver.py prepare-fallback
+```
+
+Or request a move from an existing history. `B`, `Y`, and `G` mean gray, yellow,
+and green respectively; `0/1/2` and Wordle emoji are also accepted.
+
+```bash
+python wordle_solver.py suggest \
+  --mode normal \
+  --history 'tarse:BYYBB,brond:BYBBB'
+```
+
+Inspect a policy with `inspect`. Use `python game_data.py` to verify the
+bundled files on a fresh clone. The two `verify` commands below additionally
+require the matching local search database from a completed build.
+
+```bash
+python wordle_solver.py inspect --mode normal
+python wordle_solver.py verify --mode normal
+python wordle_solver.py verify --mode normal --audit
+```
+
+`verify` replays every candidate answer, checks all feedback transitions and hard
+mode guesses, reconstructs every Bellman total, and compares policy nodes with
+the exact-state database. `--audit` additionally recomputes the root search while
+ignoring its cached root value.
+
+### Exact objective and recurrence
+
+For remaining answer set `S`, legal guess `g`, feedback partitions `S[g,p]`, and
+turns remaining `r`, the engine minimizes the integer total
+
+```text
+V(S, r) = |S| + min_g sum(V(S[g,p], r-1))  for non-green p
+```
+
+Dividing that total by `|S|` gives the expected number of guesses. A branch that
+cannot finish inside the turn limit is infeasible. Equal totals are resolved by
+lower worst-case depth, then alphabetical guess order.
+
+The search is exact: heuristic scores only decide which actions to investigate
+first. Pruning uses admissible lower bounds, exact memoized child values, and a
+known feasible upper bound. Finished summaries report equal root lower and upper
+bounds before using the status `optimal-certified`.
+
+Each search state carries a compact answer-membership bitset, the remaining turn
+count, and (in hard mode) its accumulated green positions and minimum revealed
+letter counts. Disk keys contain the complete canonical state rather than a
+probabilistic hash. The starter analyzer's entropy/reduction/frequency composite
+score is reused to order promising actions and obtain an early feasible policy;
+it is never used to discard an action.
+
+Normal mode permits every accepted guess. Hard mode matches the current NYT
+client behavior: green positions are fixed and the minimum multiplicity of every
+revealed green/yellow letter must be reused. Gray letters may be reused, and a
+yellow letter is not separately prohibited from its previous position.
+
+### Generated files
+
+The exact build produces:
+
+```text
+outputs/wordle-normal.policy.zst
+outputs/wordle-normal.summary.json
+outputs/wordle-hard.policy.zst
+outputs/wordle-hard.summary.json
+```
+
+The included policies have been exactly certified on the bundled 2,309-answer
+and 14,855-guess lists:
+
+| Mode | Optimal opener | Total guesses | Average | Worst case | Turns 1–6 |
+|---|---|---:|---:|---:|---|
+| Normal | `TARSE` | 7,883 | 3.414032 | 6 | 0, 65, 1,262, 944, 37, 1 |
+| Hard | `SALET` | 8,097 | 3.506713 | 6 | 0, 127, 1,041, 996, 134, 11 |
+
+Each total is both a feasible upper bound and an independently derived lower
+bound. The verification command replays all answers and checks every stored
+policy node against the exact-state cache.
+
+Policy and cache headers contain SHA-256 hashes of both word lists. Updating a
+word list invalidates stale matrices, caches, and policies rather than silently
+using incompatible data.
+
+## Review your game
+
+Run these from the project directory. With `--played`, the last word is
+assumed to be the solution. Supply `--answer` for a loss or unfinished game.
+Alternatively, use your guesses and actual tiles, even without knowing the
+answer. Add `--json` for a machine-readable report.
+
+```bash
+python wordle_solver.py review --played crane slate aster
+python wordle_solver.py review --mode hard --played salet asset
+python wordle_solver.py review --played tarse brond --answer cigar
+python wordle_solver.py review --history 'crane:BYYBY,slate:YBYYY'
+```
+
+These are independent scores. Each turn starts with the first nonempty
+pool matching previous clues (legacy, historical, then accepted). All
+words in that pool have equal weight. A green win leaves zero candidates.
+
+- **Skill** measures one-turn progress. For each legal guess, group answers
+  by feedback. Average log₂(1 + remaining candidates) over all answers.
+  The logarithm rewards narrowing 10 words to 1 as well as 100 to 10.
+  Zero progress scores 0 and the best legal reduction scores 100.
+  The Pick column uses this measure, breaking ties by average remaining,
+  worst remaining, candidate membership, then alphabetical order. On turn
+  six or with one candidate, only a possible solution scores 100.
+- **Luck** measures the percentage of answers that would leave more words
+  than your actual feedback, plus half the percentage tied. Higher is
+  luckier. If feedback forces a dictionary switch, the new count is shown
+  and luck is omitted for that turn.
+- Game scores average scored turns, excluding forced finishes with one
+  candidate. Missing that finish still counts against skill.
+- **Certified solver** shows the independent recursive policy's path on the
+  same answer, when the bundled files match and Python's optional
+  `zstandard` package is available. Its objective differs from the Pick
+  column. The one-turn score cannot establish a six-turn guarantee.
+
+Reviews run offline and read existing feedback matrices when available.
+Without a matrix, direct feedback calculation can be much slower.
+
+## Starter analyzer quick start
+
+The standalone starter analyzer uses the Python standard library.
+
+```bash
+python wordle_analyzer.py rank --top 25
+python wordle_analyzer.py score crane slate adieu
+```
+
+Export the full ranking to a spreadsheet-friendly CSV:
+
+```bash
+python wordle_analyzer.py rank --top 25 --csv outputs/all_rankings.csv
+```
+
+The full analysis tests every accepted guess against every plausible answer, so
+it can take a little while. It automatically uses all available CPU cores. Use
+`--jobs 1` for a single-process run or `--answers-only` for a quicker ranking of
+only plausible answer words.
+
+You can supply other word lists in either newline text or JSON-array format:
+
+```bash
+python wordle_analyzer.py \
+  --answers my_answers.txt \
+  --guesses my_allowed_guesses.txt \
+  rank --top 20
+```
+
+## What the score means
+
+The score is an explainable 0–100 weighted rating:
+
+| Component | Weight | What it rewards |
+|---|---:|---|
+| Entropy | 35% | Many evenly distributed feedback outcomes |
+| Expected candidate reduction | 35% | Few answers left on an average first turn |
+| Worst-case reduction | 15% | Protection from an especially unhelpful result |
+| Common-letter coverage | 8% | Distinct letters appearing across many answers |
+| Position frequency | 5% | Letters commonly found in each guessed position |
+| Unique letters | 2% | Broad first-turn coverage |
+
+The first three measures come from simulating the exact feedback for every
+guess/answer pair. They therefore capture more than simple letter frequency:
+letter co-occurrence, positional information, duplicate letters, and how evenly a
+guess divides the remaining answer pool.
+
+`AVG LEFT` treats an all-green result as zero words left because the game is
+already solved. `WORST` excludes that solved branch. Entropy still includes all
+distinct feedback patterns in the standard way.
+
+The score is not an official NYT WordleBot score. Different goals can change the
+ideal opener—for example, hard mode, human-recognizable follow-ups, or a nonuniform
+belief about which answers are likely.
+
+## Word-list accuracy
+
+`update_word_lists.py` downloads the current official Wordle web app and extracts
+its accepted-word array and original 2,309-word answer sequence. That sequence is
+the stable set used to certify the included exact policies; it is not a complete
+list of words the current NYT editor may choose in the future.
+
+The updater also incrementally archives official published answers from NYT's
+dated Wordle endpoint. By default it stops at yesterday in the New York timezone
+so it cannot spoil the current puzzle:
+
+```bash
+python update_word_lists.py --history-only
+python update_word_lists.py --history-only --include-today  # spoiler
+```
+
+Daily records are stored in `data/historical_answers.jsonl`, with a deduplicated
+solver list in `data/historical_answers.txt`. Downloads are resumable and written
+atomically. Exact source URLs, covered dates, counts, and checksums are saved in
+`data/source.json`.
+
+To avoid treating obscure accepted guesses as equally likely answers during
+normal play, the tool keeps `answers.txt` and `allowed_guesses.txt` separate.
+When the legacy list becomes inconsistent, `suggest` and `play` report the
+candidate universe and whether the result is legacy-certified, fallback-exact,
+or heuristic. Noninteractive recovery can be controlled with
+`--fallback-strategy auto|heuristic|exact` and `--fallback-timeout SECONDS`.
+
+Use `--history-only` for routine refreshes and restart the native app when
+done. Re-run `python game_data.py` before building the website. Running the
+updater without this flag also replaces the base lists from the current
+game client. A change can invalidate both policies and the ranking export.
+Keep a backup and regenerate all dependent files before publishing.
+
+## Tests and deployment
+
+```bash
+python -m unittest discover -s tests -v
+cargo test --locked --manifest-path solver_core/Cargo.toml
+python game_data.py
+npm --prefix web test
+npm --prefix web run build
+cd web
+npx playwright install chromium
+npm run e2e
+```
+
+The browser tests use phone and desktop viewports, including offline reloads.
+For an existing Chromium installation set `CHROMIUM_PATH` to its executable.
+Desktop tests use Qt's offscreen platform with temporary settings.
+
+[GitHub Actions](.github/workflows/checks.yml) tests pushes and pull requests.
+Only successful builds of main publish `web/dist` to GitHub Pages.
+The daily schedule updates the deployed archive through yesterday in New
+York, caching validated records between runs without committing data changes.
+If the source is unavailable the previous deployment remains online.
+For a fork, enable Pages with GitHub Actions as its source and replace the
+project links. Dependabot checks dependency updates monthly.
+
+### Troubleshooting
+
+- **No matching answer** — check repeated letters, the order of marks and
+  hard-mode rules. The solver only knows the loaded vocabulary.
+- **Hash mismatch** — use dictionaries and both policies from the same
+  revision. Keep custom searches in separate matrix, checkpoint and output paths.
+- **Qt platform plugin error** — check your display session and Qt's Linux
+  system dependencies. Use the web version on headless machines.
+- **Slow first search** — compilation and local matrix preparation are
+  separate from recursive search time. The time budget starts after setup.
+
+## License and attribution
+
+Original code and documentation are [MIT licensed](LICENSE). See
+[sources and credits](NOTICE.md) for third-party data and dependencies.

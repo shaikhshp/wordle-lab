@@ -79,7 +79,11 @@ header .wrap {
   letter-spacing: -1px;
 }
 .brand img {
-  width: 38px;
+  width: 48px;
+  height: 48px;
+}
+main.wrap {
+  padding-bottom: 28px;
 }
 nav {
   gap: 3px;
@@ -188,7 +192,6 @@ small {
 }
 p,
 .metric,
-footer,
 label {
   color: var(--muted);
   font-size: 14px;
@@ -358,11 +361,13 @@ td button {
 .bars i {
   background: var(--accent);
 }
-footer.wrap {
-  border-top: 1px solid var(--edge);
-  margin-top: 30px;
-  padding: 22px 0;
-  font-size: 12px;
+.about {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.about h2 {
+  margin: 0 0 12px;
 }
 @media (max-width: 1000px) {
   nav {
@@ -377,6 +382,11 @@ footer.wrap {
   }
 }
 @media (max-width: 760px) {
+  .about {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+  }
   .split,
   .cards {
     grid-template-columns: minmax(0, 1fr);

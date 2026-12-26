@@ -1,6 +1,6 @@
 # Wordle Lab · sources and credits
 
-Wordle Lab is a personal project by Sulaiman Shaikh, developed with AI assistance. It is independent of The New York Times. Wordle and WordleBot are names used here to identify the products being studied. This project uses its own interface and scoring rules.
+Wordle Lab is a personal project by Sulaiman Shaikh. It is independent of The New York Times. Wordle and WordleBot are names used here to identify the products being studied. This project uses its own interface and scoring rules.
 
 The MIT license covers original code and documentation. Third-party data, names, and dependencies retain their respective rights and licenses. The MIT grant does not relicense the source dictionaries or puzzle records. Check the original sources and applicable terms before reusing those datasets.
 

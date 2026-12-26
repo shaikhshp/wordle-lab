@@ -6,7 +6,7 @@ from unittest.mock import patch
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from desktop import Window
 from desktop_engine import position, ranked
@@ -29,6 +29,11 @@ class DesktopTests(unittest.TestCase):
         ):
             w = Window()
             self.assertEqual(w.tabs.count(), 6)
+            self.assertFalse(w.windowIcon().pixmap(48, 48).isNull())
+            for phrase in ("Sulaiman Shaikh", "AI assistance", "The New York Times"):
+                labels = [x for x in w.findChildren(QLabel) if phrase in x.text()]
+                self.assertEqual(len(labels), 1)
+                self.assertTrue(w.settings_page.isAncestorOf(labels[0]))
             self.assertEqual(w.pick.text(), "TARSE")
             w.mode.setCurrentIndex(1)
             self.assertEqual(w.pick.text(), "SALET")

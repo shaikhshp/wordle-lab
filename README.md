@@ -9,10 +9,21 @@ good starter actually tell me, and how much does that change the rest of a game?
 The project grew into a starter explorer, a six-turn recursive solver, an
 assistant for games in progress, and a way to separate decision quality from luck.
 
-**Author** · [Sulaiman Shaikh](https://github.com/shaikhshp). This is my
-personal project, developed with AI assistance for programming, tests and
-documentation. It is independent of The New York Times. The scores here are
-Wordle Lab's own measures.
+**A personal project by [Sulaiman Shaikh](https://github.com/shaikhshp).**
+
+## Which version should I use?
+
+| Version | How to start | Where the solver runs |
+|---|---|---|
+| [Website](https://shaikhshp.github.io/wordle-lab/) | Open the link on a phone or computer. | Your browser loads both saved strategies and runs additional searches in TypeScript. |
+| [Native desktop](#native-desktop-app) | Download the source, install the Python dependencies and run `python desktop.py`. | Qt reads the saved strategies directly. The first exact search or review that needs a matrix can trigger a local Rust build. |
+| [Command line](#command-line-setup) | Download the source and run the Python commands. | The Python launcher compiles the Rust solver on demand. The starter analyzer and review commands also work with Python alone. |
+
+Both [saved policies](outputs/) and the [Rust source](solver_core/src/) are
+public. The policies contain the decisions for every answer along the optimal
+paths. All three interfaces can use them immediately after setup. The project
+ships source code and data. Compiled desktop installers, a hosted solver API
+and the large search databases are outside the distribution.
 
 ## Try a game
 
@@ -113,6 +124,29 @@ Exported JSON includes actual guesses and may include solutions.
 The website caches the application after its first successful online load.
 Use your browser's install option where available. Close existing tabs and
 reopen online to pick up an updated service worker.
+
+## Command-line setup
+
+Use the same checkout as the desktop app, or download and extract the
+[source ZIP](https://github.com/shaikhshp/wordle-lab/archive/refs/heads/main.zip).
+Run these commands from the directory containing `wordle_solver.py` with
+Python 3.11–3.13 and [Rust with Cargo](https://rustup.rs/) installed.
+The CLI works without Qt. Installing `zstandard` enables the optional
+saved policy comparison in Python reviews.
+
+```bash
+python wordle_solver.py inspect --mode normal
+python wordle_solver.py suggest --mode normal --history tarse:BYYBB
+python wordle_solver.py play --mode hard
+```
+
+The first solver command builds the native executable in
+`solver_core/target/release/` using Cargo. Later commands reuse it until the
+Rust sources change. The first suggestion also prepares a local feedback
+matrix. These setup steps are separate from `python wordle_solver.py build`,
+which runs the full optimization. **Skip that expensive command for normal
+use.** To check the included policies without the original search databases,
+install `zstandard` and run `python game_data.py`.
 
 ## Web development
 
@@ -408,13 +442,28 @@ The browser tests use phone and desktop viewports, including offline reloads.
 For an existing Chromium installation set `CHROMIUM_PATH` to its executable.
 Desktop tests use Qt's offscreen platform with temporary settings.
 
-[GitHub Actions](.github/workflows/checks.yml) tests pushes and pull requests.
-Only successful builds of main publish `web/dist` to GitHub Pages.
-The daily schedule updates the deployed archive through yesterday in New
-York, caching validated records between runs without committing data changes.
-If the source is unavailable the previous deployment remains online.
+### How publishing works
+
+[GitHub Actions](https://github.com/shaikhshp/wordle-lab/actions) runs the
+[project workflow](.github/workflows/checks.yml) on pushes to `main`, pull
+requests, manual runs and a daily schedule at 10:27 UTC.
+
+| Job | What it does |
+|---|---|
+| `engine` | Compiles Rust, tests Rust and Python, runs Qt without a display and replays both saved policies. The executable lives on the temporary runner. |
+| `web` | Validates the data, tests the browser solver, builds the site and checks phone and desktop layouts in Chromium. Eligible builds package `web/dist` for Pages. |
+| `publish` | Waits for both checks to pass. Only runs on `main` outside pull requests. The previous site remains available if a check fails. |
+
+The scheduled run also refreshes the deployed archive through yesterday in
+New York and caches validated records between runs. The archive in a source
+download stays at the committed snapshot. Refresh it locally with
+`python update_word_lists.py --history-only`.
+
+[Dependabot](.github/dependabot.yml) separately checks GitHub Actions,
+Python, Rust and JavaScript dependencies monthly. It proposes upgrades as
+pull requests for review. A skipped publish job is expected on a pull request.
 For a fork, enable Pages with GitHub Actions as its source and replace the
-project links. Dependabot checks dependency updates monthly.
+project links.
 
 ### Troubleshooting
 
@@ -428,6 +477,9 @@ project links. Dependabot checks dependency updates monthly.
   separate from recursive search time. The time budget starts after setup.
 
 ## License and attribution
+
+Wordle Lab is independent of The New York Times and uses its own scoring
+system. AI assistance included debugging and generating parts of the interface code.
 
 Original code and documentation are [MIT licensed](LICENSE). See
 [sources and credits](NOTICE.md) for third-party data and dependencies.

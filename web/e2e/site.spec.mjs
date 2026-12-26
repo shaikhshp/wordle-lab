@@ -8,6 +8,12 @@ for (const width of [390, 1250])
       page.getByRole("button", { name, exact: true }).click();
     await page.goto("/");
     await click("Use TARSE");
+    const credits = page.getByText(/AI assistance/);
+    await expect(credits).toHaveCount(0);
+    await expect(page.locator(".brand img")).toHaveAttribute(
+      "src",
+      "./recap.svg",
+    );
     await page.getByLabel("Feedback", { exact: true }).fill("BYYBB");
     await click("Add clue");
     await expect(page.locator(".bigword")).toHaveText("BROND");
@@ -21,8 +27,15 @@ for (const width of [390, 1250])
     await click("Solver");
     await expect(page.getByText("Turn 4", { exact: true })).toBeVisible();
     await click("Settings");
+    await expect(
+      page.getByRole("heading", { name: "About Wordle Lab" }),
+    ).toBeVisible();
+    await expect(credits).toBeVisible();
+    await expect(page.locator(".about")).toContainText("Sulaiman Shaikh");
+    await expect(page.locator(".about")).toContainText("The New York Times");
     await page.getByText("Light theme").click();
     await click("Review");
+    await expect(credits).toHaveCount(0);
     await page.getByPlaceholder("crane slate aster").fill("crane slate aster");
     await click("Analyze game");
     await expect(page.getByText(/Switched dictionaries/)).toBeVisible();
@@ -40,6 +53,11 @@ for (const width of [390, 1250])
     await page.context().setOffline(true);
     await page.reload();
     await expect(page.locator(".bigword")).toHaveText("ASTER");
+    await expect
+      .poll(() =>
+        page.locator(".brand img").evaluate((img) => img.naturalWidth),
+      )
+      .toBeGreaterThan(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);

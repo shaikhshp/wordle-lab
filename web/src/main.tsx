@@ -1249,7 +1249,7 @@ function App() {
         <header>
           <div className="wrap">
             <div className="brand">
-              <img src="./icon.svg" alt="" />
+              <img src="./recap.svg" alt="" />
               Wordle Lab
             </div>
             <nav>
@@ -1368,24 +1368,31 @@ function App() {
                     then accepted words. Exact results apply only to the active
                     set.
                   </p>
+                </div>
+              </div>
+              <section className="panel about">
+                <img src="./recap.svg" alt="" width="72" height="72" />
+                <div>
+                  <h2>About Wordle Lab</h2>A personal project by Sulaiman
+                  Shaikh. Independent of The New York Times.
+                  <p>
+                    AI assistance included debugging and generating parts of the
+                    interface code.
+                  </p>
                   <a href="https://github.com/shaikhshp/wordle-lab">
                     Documentation & source ↗
                   </a>
+                  {import.meta.env.PROD && (
+                    <>
+                      {" "}
+                      · <a href="./licenses.txt">Licenses</a>
+                    </>
+                  )}
                 </div>
-              </div>
+              </section>
             </>
           )}
         </main>
-        <footer className="wrap">
-          Wordle Lab · Sulaiman Shaikh · Built with AI assistance · Independent
-          of The New York Times
-          {import.meta.env.PROD && (
-            <>
-              {" "}
-              · <a href="./licenses.txt">Licenses</a>
-            </>
-          )}
-        </footer>
       </div>
     </ctx.Provider>
   );

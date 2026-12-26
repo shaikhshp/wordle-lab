@@ -172,10 +172,10 @@ class Window(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Wordle Lab")
-        icon = QIcon(str(ROOT / "web/public/icon.svg"))
+        icon = QIcon(str(ROOT / "web/public/recap.svg"))
         self.setWindowIcon(icon)
         logo = label()
-        logo.setPixmap(icon.pixmap(42, 42))
+        logo.setPixmap(icon.pixmap(48, 48))
         self.resize(1110, 850)
         self.prefs = QSettings("Sulaiman Shaikh", "Wordle Lab")
         self.data = dataset()
@@ -218,10 +218,6 @@ class Window(QMainWindow):
             ),
             self.tabs,
             row(self.status, None, self.stop),
-            label(
-                "Sulaiman Shaikh   ·   Built with AI assistance   ·   Independent of The New York Times",
-                "sub",
-            ),
         )
         main.layout().setContentsMargins(22, 16, 22, 16)
         main.layout().setStretch(1, 1)
@@ -1102,6 +1098,9 @@ class Window(QMainWindow):
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(500)
         self.log.setMinimumHeight(120)
+        about_icon = label()
+        about_icon.setFixedSize(84, 72)
+        about_icon.setPixmap(self.windowIcon().pixmap(72, 72))
         return box(
             label("Preferences and engine", "title"),
             panel(
@@ -1131,6 +1130,19 @@ class Window(QMainWindow):
                     button("Refresh archive", lambda: self.maintain("update")),
                 ),
                 self.log,
+            ),
+            panel(
+                row(
+                    about_icon,
+                    box(
+                        label("About Wordle Lab", "tag"),
+                        label("A personal project by Sulaiman Shaikh. Independent of The New York Times."),
+                        label(
+                            "AI assistance included debugging and generating parts of the interface code.",
+                            "sub",
+                        ),
+                    ),
+                ),
             ),
         )
 

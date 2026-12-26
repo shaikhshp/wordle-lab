@@ -117,7 +117,7 @@ function Tiles({
   onChange?: (v: string) => void;
 }) {
   return (
-    <div className="tiles">
+    <span className="tiles">
       {[...word.padEnd(5, "·")].map((l, i) => {
         const m = pattern[i],
           Icon = m === "G" ? Check : m === "Y" ? ArrowLeftRight : Minus;
@@ -157,7 +157,7 @@ function Tiles({
           </span>
         );
       })}
-    </div>
+    </span>
   );
 }
 type Result = {
@@ -943,6 +943,156 @@ function Bars({ counts }: { counts: number[] }) {
     </div>
   );
 }
+type Report = ReturnType<typeof review>;
+type BoardSide = "rows" | "solver";
+
+function ReviewBoards({ report }: { report: Report }) {
+  const [[side, index], select] = useState<[BoardSide, number]>(["rows", 0]);
+  const r = report[side][index];
+  const played = side === "rows";
+  const solverTitle = report.certified ? "Optimal policy" : "Fallback solver";
+  function board(which: BoardSide, title: string) {
+    const turns = report[which];
+    return (
+      <section aria-label={title} className="review-board">
+        <h2>{title}</h2>
+        {turns.length ? (
+          <>
+            <p>
+              {turns.length}/6 ·{" "}
+              {turns.at(-1)?.t === "GGGGG"
+                ? "Solved"
+                : turns.length === 6
+                  ? "Unsolved"
+                  : "In progress"}
+            </p>
+            {turns.map((turn, i) => (
+              <button
+                type="button"
+                key={i}
+                aria-pressed={side === which && index === i}
+                aria-label={
+                  title +
+                  " turn " +
+                  (i + 1) +
+                  ", " +
+                  upper(turn.g) +
+                  ", " +
+                  turn.t
+                }
+                onClick={() => select([which, i])}
+              >
+                <span className="turn-number">{i + 1}</span>
+                <Tiles word={turn.g} pattern={turn.t} />
+              </button>
+            ))}
+          </>
+        ) : (
+          <p>Enter a solution to replay the solver’s guesses.</p>
+        )}
+      </section>
+    );
+  }
+  return (
+    <div className="review-layout">
+      <section className="panel">
+        <small>Select a turn on either board</small>
+        <div className="review-boards">
+          {board("rows", "Your game")}
+          {board("solver", report.solver.length ? solverTitle : "Solver")}
+        </div>
+        {report.solver.length > 0 && (
+          <p className="review-caption">
+            {report.certified
+              ? "The saved policy minimizes average turns. A one-turn skill score rewards narrowing the pool immediately."
+              : "This answer is outside the certified set. The solver follows its saved policy until the clues require a switch, then uses one-turn picks."}
+          </p>
+        )}
+      </section>
+      <section
+        className="panel review-turn"
+        key={side + index}
+        aria-label="Selected turn"
+      >
+        <small>
+          {played ? "Your game" : solverTitle} · Turn {index + 1} · {r.tier}
+        </small>
+        <div className="spread">
+          <h2>{upper(r.g)}</h2>
+          <span>
+            {r.n.toLocaleString()} → {r.remaining.toLocaleString()} candidates
+          </span>
+        </div>
+        <div className="row">
+          <Metric name="Skill" value={fmt(r.skill)} />
+          <Metric name="Luck" value={fmt(r.luck)} />
+          <Metric name="Avg left" value={fmt(r.actual.mean, 2)} />
+          <Metric name="Worst" value={r.actual.worst} />
+        </div>
+        <p>
+          {r.changed
+            ? "Switched dictionaries. These clues match the " +
+              r.afterTier +
+              " pool."
+            : r.n === 1
+              ? r.actual.win
+                ? "Only one possible answer remained."
+                : "There was one possible answer to play."
+              : index === 5
+                ? "On turn six all remaining answers have equal odds of winning."
+                : r.skill === 100
+                  ? "This guess earned the best one-turn score."
+                  : r.actual.worst === r.n
+                    ? "This guess gave no new information."
+                    : upper(r.best.g) +
+                      " would leave " +
+                      fmt(r.best.mean, 2) +
+                      " candidates on average."}
+        </p>
+        <h3>Top one-turn guesses</h3>
+        <table aria-label="Top one-turn guesses">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Guess</th>
+              <th>Skill</th>
+              <th>Avg left</th>
+              <th>Worst</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.choices.map((x, i) => (
+              <tr key={x.g} className={x.g === r.g ? "played" : ""}>
+                <td>{i + 1}</td>
+                <td>
+                  {upper(x.g)}
+                  {x.g === r.g && <span aria-label="Played"> ✓</span>}
+                </td>
+                <td>{fmt(x.skill)}</td>
+                <td>{fmt(x.mean, 2)}</td>
+                <td>{x.worst}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {r.answers.length ? (
+          <details className="review-answers">
+            <summary>Remaining answers ({r.remaining})</summary>
+            <p>
+              Matching {r.afterTier} answers after {upper(r.g)}
+            </p>
+            <div className="pool" tabIndex={0}>
+              {upper(r.answers.join("  "))}
+            </div>
+          </details>
+        ) : (
+          <p>Solved · No answers left to guess.</p>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function Review({
   init,
   save,
@@ -1031,56 +1181,20 @@ function Review({
                 {saved ? "Saved" : "Save game"}
               </button>
             </div>
-            {report.path.length > 0 && (
-              <p>
-                Optimal policy ·{" "}
-                {report.path.map(([w]) => upper(w)).join(" → ")}
-              </p>
-            )}
             <details>
               <summary>How scores work</summary>
               <p>
                 Skill compares expected log₂(1 + words left) with the best legal
                 move. Luck measures how often the same guess would leave more
                 candidates, splitting ties. Forced finishes are excluded from
-                averages. A dictionary switch leaves luck unscored.
+                averages unless a forced win was missed. A dictionary switch
+                leaves luck unscored. Guesses are ranked with the clues
+                available before the selected turn. Avg left and Worst count
+                unsolved candidates across all possible results.
               </p>
             </details>
           </div>
-          <div className="cards">
-            {report.rows.map((r, i) => (
-              <div className="panel" key={i}>
-                <small>
-                  Turn {i + 1} · {r.tier}
-                </small>
-                <Tiles word={r.g} pattern={r.t} />
-                <div className="row">
-                  <Metric name="Skill" value={fmt(r.skill)} />
-                  <Metric name="Luck" value={fmt(r.luck)} />
-                  <Metric name="Candidates" value={r.n + " → " + r.remaining} />
-                </div>
-                <p>
-                  {r.changed
-                    ? "Feedback outside the current pool. Switched dictionaries."
-                    : r.n === 1
-                      ? "One possible answer remained."
-                      : i === 5
-                        ? "Only a possible answer can win the final turn."
-                        : r.skill > 99.999
-                          ? "Best one-turn score."
-                          : r.actual.worst === r.n
-                            ? "This guess gave no new information."
-                            : "One-turn pick · " + upper(r.best.g)}
-                </p>
-                <p>
-                  {upper(r.g)} averaged {fmt(r.actual.mean, 2)} left (
-                  {r.actual.worst} worst).{" "}
-                  {r.best.g !== r.g &&
-                    upper(r.best.g) + " averaged " + fmt(r.best.mean, 2) + "."}
-                </p>
-              </div>
-            ))}
-          </div>
+          <ReviewBoards report={report} />
         </>
       )}
     </>

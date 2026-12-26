@@ -21,9 +21,8 @@ self.onmessage = ({ data: msg }) => {
       self.postMessage({
         choices: alternatives(
           candidates,
-          legal,
+          !moves.length && data.openingPicks ? data.openingPicks : legal,
           moves.length === 5,
-          !moves.length,
         ),
       });
   } catch (e) {

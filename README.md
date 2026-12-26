@@ -54,9 +54,9 @@ collapsed.
   choose a past puzzle, then select a turn to inspect the other possible
   clues. Use **Root** to return to the opener. Answers outside the certified
   set can be studied in Review.
-- **Review** accepts guesses in order or word/feedback pairs. For example,
-  try `crane slate aster`. Specify the solution for a loss. Select a row on
-  desktop to see the reasoning. Use **Save game** to keep the result.
+- **Review** accepts guesses in order or word/feedback pairs. Try
+  `tarse cigar`, then select any row on either board to compare the top
+  guesses or reveal the remaining answers. Use **Save game** to keep your result.
 - **History** tracks wins, guesses per win, skill and luck. Unfinished games
   stay out of completed-game averages. Export a JSON backup before clearing
   browser data. Import it into the other client to move between devices.
@@ -300,13 +300,37 @@ word list invalidates stale matrices, caches and policies.
 
 ## Review your game
 
+Enter your guesses in **Review** and choose **Analyze game** (desktop
+**Analyze**). Your game appears alongside a solver replay of the same
+solution in the selected mode. Each row shows the feedback for that guess.
+If you only have a partial grid, enter word/feedback pairs. You can still
+inspect your turns. The solver board waits until the solution is known.
+
+Select a turn on either board to see its skill, luck, candidate count and
+up to five legal guesses ranked by one-turn skill. A check mark identifies
+the played word when it makes the list. **Avg left** and **Worst** describe
+how many answers would remain on average and in the largest unsolved group.
+Every ranking uses just the clues **before** the selected guess on that board.
+On the last turn all possible answers tie, so the list shows the first five
+alphabetically. A forced finish shows just one word.
+
+Expand **Remaining answers** to see all words matching the feedback **after**
+the selected guess. The list closes when you change turns. For example, with
+`tarse cigar`, both boards begin with 69 remaining answers after TARSE. You
+solve on turn two, while the solver plays BROND and leaves 10 answers.
+
+### Command-line reviews
+
 Run these from the project directory. With `--played`, the last word is
 assumed to be the solution. Supply `--answer` for a loss or unfinished game.
 Alternatively, use your guesses and actual tiles, even without knowing the
-answer. Add `--json` for a machine-readable report.
+answer. Add `--show-remaining` to reveal all matching words. The `--json`
+report includes both `turns` and `solver_turns`, each with `top_guesses`,
+feedback and the complete `remaining` list.
 
 ```bash
 python wordle_solver.py review --played crane slate aster
+python wordle_solver.py review --played tarse cigar --show-remaining
 python wordle_solver.py review --mode hard --played salet asset
 python wordle_solver.py review --played tarse brond --answer cigar
 python wordle_solver.py review --history 'crane:BYYBY,slate:YBYYY'
@@ -320,7 +344,7 @@ words in that pool have equal weight. A green win leaves zero candidates.
   by feedback. Average log₂(1 + remaining candidates) over all answers.
   The logarithm rewards narrowing 10 words to 1 as well as 100 to 10.
   Zero progress scores 0 and the best legal reduction scores 100.
-  The Pick column uses this measure, breaking ties by average remaining,
+  The table ranks guesses by this measure, breaking ties by average remaining,
   worst remaining, candidate membership, then alphabetical order. On turn
   six or with one candidate, only a possible solution scores 100.
 - **Luck** measures the percentage of answers that would leave more words
@@ -329,10 +353,12 @@ words in that pool have equal weight. A green win leaves zero candidates.
   and luck is omitted for that turn.
 - Game scores average scored turns, excluding forced finishes with one
   candidate. Missing that finish still counts against skill.
-- **Certified solver** shows the independent recursive policy's path on the
-  same answer, when the bundled files match and Python's optional
-  `zstandard` package is available. Its objective differs from the Pick
-  column. The one-turn score cannot establish a six-turn guarantee.
+- **Optimal policy** minimizes average turns across the certified dictionary
+  with a six-turn guarantee. It can choose a different guess from the top
+  one-turn pick. **Fallback solver** follows the same policy until the feedback
+  exhausts the legacy answers, then plays one-turn picks. With no matching
+  policy or without Python's optional `zstandard` package, the CLI uses
+  one-turn picks throughout. These replays can end unsolved at turn six.
 
 Reviews run offline and read existing feedback matrices when available.
 Without a matrix, direct feedback calculation can be much slower.

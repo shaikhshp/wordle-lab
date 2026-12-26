@@ -379,6 +379,122 @@ td button {
 .about h2 {
   margin: 0 0 12px;
 }
+.review-layout {
+  display: grid;
+  grid-template-columns: 1.12fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+.review-boards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+.review-board h2 {
+  font-size: clamp(19px, 2vw, 24px);
+}
+.review-board p {
+  margin: 4px 0 12px;
+}
+.review-board button {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 6px;
+  padding: 5px;
+  width: 100%;
+  max-width: 264px;
+  margin: 3px auto;
+  background: transparent;
+  border-color: transparent;
+}
+.review-board button[aria-pressed="true"],
+.review-board button:hover {
+  border-color: var(--accent);
+}
+.review-board .tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+}
+.review-board .tiles > span {
+  width: 100%;
+  height: 46px;
+  gap: 1px;
+  font-size: 18px;
+  border-radius: 6px;
+}
+.review-caption {
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+}
+.review-turn .spread {
+  margin-top: 8px;
+  font-size: 14px;
+}
+.review-turn .metric {
+  min-width: 0;
+}
+.review-turn h3 {
+  font-size: 16px;
+  margin: 20px 0 6px;
+}
+.review-turn th:nth-child(2),
+.review-turn td:nth-child(2) {
+  text-align: left;
+}
+.review-turn td:nth-child(2) {
+  font-family: ui-monospace, monospace;
+  font-weight: bold;
+}
+.review-turn .played {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.review-answers .pool {
+  max-height: 182px;
+  white-space: pre-wrap;
+  font:
+    600 14px/1.9 ui-monospace,
+    monospace;
+}
+@media (max-width: 990px) {
+  .review-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .review-board h2,
+  .review-board p {
+    text-align: center;
+  }
+}
+@media (max-width: 550px) {
+  .review-boards {
+    gap: 8px;
+  }
+  .review-board button {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 3px;
+  }
+  .review-board .turn-number {
+    display: none;
+  }
+  .review-board .tiles {
+    gap: 2px;
+  }
+  .review-board .tiles > span {
+    font-size: 15px;
+    height: 38px;
+    border-radius: 4px;
+  }
+  .review-turn .metric {
+    font-size: 12px;
+  }
+  .review-turn .metric b {
+    font-size: 18px;
+  }
+}
 @media (max-width: 1000px) {
   nav {
     order: 3;

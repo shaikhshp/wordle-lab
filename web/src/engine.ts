@@ -23,6 +23,7 @@ export type NodeData = {
 export type Data = {
   answers: string[];
   guesses: string[];
+  openingPicks: string[] | null;
   history: string[];
   dates: Record<string, string>;
   ranks: Rank[];
@@ -235,19 +236,19 @@ export function alternatives(
   candidates: string[],
   legal: string[],
   last: boolean,
-  root = false,
 ) {
-  // Export-verified top five for the pinned 2,309-word dictionary.
-  const choices = root
-    ? ["tarse", "tiare", "roate", "soare", "raise"]
-    : last || candidates.length === 1
-      ? candidates
-      : legal;
-  return choices
+  if (last || candidates.length === 1) {
+    // Every remaining answer has the same chance to win on the last try.
+    return [...candidates]
+      .sort()
+      .slice(0, 5)
+      .map((g) => measure(g, candidates));
+  }
+  return legal
     .map((g) => measure(g, candidates))
     .sort(
       (a, b) =>
-        a.cost - b.cost ||
+        Math.round(a.cost * 1e12) - Math.round(b.cost * 1e12) ||
         a.mean - b.mean ||
         a.worst - b.worst ||
         b.win - a.win ||
@@ -299,39 +300,91 @@ export function review(d: Data, mode: Mode, text: string, solution: string) {
   const { moves, answer } = parseInput(text, solution);
   if (answer && !vocabulary(d).includes(answer))
     throw Error("Unknown solution.");
-  let before = state(d, mode, []);
-  const rows = moves.map(([g, t], i) => {
-    const after = state(d, mode, moves.slice(0, i + 1)),
-      pool = before.candidates,
-      n = pool.length;
-    const actual = measure(g, pool),
-      last = i === 5 || n === 1;
-    const best = last
-      ? actual.win
-        ? actual
-        : measure([...pool].sort()[0], pool)
-      : alternatives(pool, before.legal, false, i === 0)[0];
-    const baseline = Math.log2(n + 1);
-    const skill = last
-      ? actual.win * 100
-      : (100 * (baseline - actual.cost)) / (baseline - best.cost);
-    const remaining = after.solved ? 0 : after.candidates.length;
-    const changed = after.tier !== before.tier;
-    const luck = changed
-      ? null
-      : (groups(g, pool).reduce((sum, [k, words]) => {
-          const size = k === 242 ? 0 : words.length;
-          return (
-            sum +
-            words.length * (size > remaining ? 1 : size === remaining ? 0.5 : 0)
-          );
-        }, 0) *
-          100) /
-        n;
-    const tier = before.tier;
-    before = after;
-    return { g, t, n, tier, changed, remaining, actual, best, skill, luck };
-  });
+  const rankings = new Map<string, ReturnType<typeof alternatives>>();
+  function analyzeLine(played: Move[] | null) {
+    const history: Move[] = [];
+    let before = state(d, mode, []);
+    // Only the selected move gets evaluated against the actual feedback.
+    const turn = (i: number) => {
+      const pool = before.candidates;
+      const n = pool.length;
+      const last = i === 5 || n === 1;
+      const key = JSON.stringify(history);
+      let ranked = rankings.get(key);
+      if (!ranked) {
+        const choices =
+          i === 0 && d.openingPicks ? d.openingPicks : before.legal;
+        ranked = alternatives(pool, choices, last);
+        rankings.set(key, ranked);
+      }
+      const best = ranked[0];
+      const g = played
+        ? played[i][0]
+        : before.node
+          ? d.guesses[before.node.best_guess]
+          : best.g;
+      const t = played ? played[i][1] : tiles(feedback(g, answer));
+      history.push([g, t]);
+      const after = state(d, mode, history);
+      const actual = measure(g, pool);
+      const baseline = Math.log2(n + 1);
+      const scoreChoice = (x: ReturnType<typeof measure>) => {
+        const value = last
+          ? x.win * 100
+          : (100 * (baseline - x.cost)) / (baseline - best.cost);
+        return Math.min(100, Math.max(0, Math.round(value * 100) / 100));
+      };
+      const choices = ranked.map((x) => ({ ...x, skill: scoreChoice(x) }));
+      const skill = scoreChoice(actual);
+      const answers = after.solved ? [] : [...after.candidates].sort();
+      const remaining = answers.length;
+      const changed = after.tier !== before.tier;
+      const luck = changed
+        ? null
+        : (groups(g, pool).reduce((sum, [k, words]) => {
+            const size = k === 242 ? 0 : words.length;
+            return (
+              sum +
+              words.length *
+                (size > remaining ? 1 : size === remaining ? 0.5 : 0)
+            );
+          }, 0) *
+            100) /
+          n;
+      const tier = before.tier;
+      before = after;
+      return {
+        g,
+        t,
+        n,
+        tier,
+        changed,
+        remaining,
+        answers,
+        afterTier: after.tier,
+        actual,
+        best,
+        choices,
+        skill,
+        luck,
+      };
+    };
+    const result = [];
+    for (let i = 0; i < (played?.length ?? 6); i++) {
+      result.push(turn(i));
+      if (before.solved) {
+        if (played && i + 1 < played.length)
+          throw Error("The puzzle was already solved.");
+        break;
+      }
+    }
+    return result;
+  }
+  const rows = analyzeLine(moves);
+  const solver = answer ? analyzeLine(null) : [];
+  const certified = d.answers.includes(answer);
+  if (certified && solver.at(-1)?.t !== "GGGGG")
+    throw Error("The saved policy could not solve this answer.");
   function average(metric: "skill" | "luck") {
     const values = rows
       .filter(
@@ -352,11 +405,12 @@ export function review(d: Data, mode: Mode, text: string, solution: string) {
     skill: average("skill"),
     luck: average("luck"),
     count: moves.length,
-    outcome: before.solved
-      ? "solved"
-      : moves.length === 6
-        ? "lost"
-        : "unfinished",
+    outcome:
+      rows.at(-1)?.t === "GGGGG"
+        ? "solved"
+        : moves.length === 6
+          ? "lost"
+          : "unfinished",
   };
-  return { record, rows, path: replay(d, mode, answer) };
+  return { record, rows, solver, certified };
 }

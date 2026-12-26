@@ -401,6 +401,10 @@ def build_parser() -> argparse.ArgumentParser:
     moves.add_argument("--guesses-played", "--played", nargs="+", metavar="WORD")
     moves.add_argument("--history", help="comma-separated WORD:TILES entries")
     review.add_argument("--answer", help="solution for a loss or an unfinished game")
+    review.add_argument(
+        "--show-remaining", action="store_true",
+        help="reveal the matching answers after each guess on both boards",
+    )
     review.add_argument("--json", action="store_true")
     review.set_defaults(handler=command_review)
 

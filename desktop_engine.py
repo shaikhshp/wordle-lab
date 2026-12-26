@@ -112,8 +112,8 @@ def worker(args):
         return "Both policies replayed successfully."
     moves = parse(text)
     _, pool, _, _ = position(data, mode, moves)
-    if not moves:
-        choices = ["tarse", "tiare", "roate", "soare", "raise"]
+    if not moves and data["openingPicks"]:
+        choices = data["openingPicks"]
     elif len(moves) == 5 or len(pool) == 1:
         choices = pool
     else:

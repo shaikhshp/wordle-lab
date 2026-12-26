@@ -164,6 +164,11 @@ def style(light, contrast):
     QPushButton#B,QPushButton#Y,QPushButton#G {{font:bold 17px monospace;min-height:38px;background:{border};}}
     QPushButton#Y {{background:{"#fab387" if contrast else "#f9e2af"};color:#1e1e2e;}}
     QPushButton#G {{background:{"#89b4fa" if contrast else "#a6e3a1"};color:#1e1e2e;}}
+    QPushButton#reviewMove {{padding:3px;background:transparent;border:1px solid transparent;}}
+    QPushButton#reviewMove:checked,QPushButton#reviewMove:hover,QPushButton#reviewMove:focus {{border:1px solid {accent};background:{bg};}}
+    QLabel[mark] {{font:bold 15px monospace;border-radius:5px;background:{border};color:{ink};}}
+    QLabel[mark="Y"] {{background:{"#fab387" if contrast else "#f9e2af"};color:#1e1e2e;}}
+    QLabel[mark="G"] {{background:{"#89b4fa" if contrast else "#a6e3a1"};color:#1e1e2e;}}
     QComboBox QAbstractItemView,QMessageBox {{background:{surface};color:{ink};}}
     """
 
@@ -236,10 +241,7 @@ class Window(QMainWindow):
         self.tree = []
         self.show_tree()
         self.show_path()
-        self.report = None
-        self.review_summary.setText("Analyze a game to see the results.")
-        self.review_detail.clear()
-        self.turns.setRowCount(0)
+        self.invalidate_review()
 
     def theme(self):
         self.setStyleSheet(style(self.light.isChecked(), self.contrast.isChecked()))
@@ -860,9 +862,47 @@ class Window(QMainWindow):
         self.solution = field("Optional answer", 5)
         self.review_input.returnPressed.connect(self.analyze)
         self.review_summary = label()
-        self.turns = table(["Guess", "Feedback", "Candidates", "Skill", "Luck", "Pick"])
-        self.turns.cellClicked.connect(self.turn_detail)
+        self.review_summary.setWordWrap(False)
+        self.review_save = button("Save game", self.save_game)
+        self.boards = QGridLayout()
+        self.boards.setContentsMargins(0, 0, 0, 0)
+        self.boards.setSpacing(5)
+        board_widget = QWidget()
+        board_widget.setLayout(self.boards)
+        self.board_caption = label("", "sub")
+        self.review_title = label("", "tag")
         self.review_detail = label()
+        self.review_picks = table(["#", "Guess", "Skill", "Avg left", "Worst"])
+        self.review_picks.verticalHeader().hide()
+        self.review_picks.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
+        self.review_picks.setColumnWidth(0, 35)
+        self.review_picks.setSelectionMode(QAbstractItemView.NoSelection)
+        self.review_picks.setFixedHeight(211)
+        self.review_reveal = QCheckBox()
+        self.review_answers = QPlainTextEdit()
+        self.review_answers.setReadOnly(True)
+        self.review_answers.setFixedHeight(92)
+        self.review_reveal.toggled.connect(self.show_remaining)
+        self.review_results = row(
+            panel(
+                label("Select a turn on either board", "tag"),
+                board_widget,
+                self.board_caption,
+                None,
+            ),
+            panel(
+                self.review_title,
+                self.review_detail,
+                label("Top one-turn guesses", "tag"),
+                self.review_picks,
+                self.review_reveal,
+                self.review_answers,
+                None,
+            ),
+        )
+        for col in range(2):
+            self.review_results.layout().setStretch(col, 1)
+            self.boards.setColumnStretch(col, 1)
         self.review_input.textChanged.connect(self.invalidate_review)
         self.solution.textChanged.connect(self.invalidate_review)
         return box(
@@ -878,23 +918,52 @@ class Window(QMainWindow):
                     "sub",
                 ),
             ),
-            panel(
-                self.review_summary,
-                self.turns,
-                self.review_detail,
-                button("Save game", self.save_game),
-            ),
+            row(self.review_summary, None, self.review_save),
+            self.review_results,
             label(
-                "Skill compares one-turn information. Luck measures how favorable the clue was, with 50 neutral. A change of dictionary leaves luck unscored.",
+                "Skill measures one-turn progress. Luck measures how favorable the clue was, with 50 neutral. A change of dictionary leaves luck unscored.",
                 "sub",
             ),
+            None,
         )
 
     def invalidate_review(self):
         self.report = None
-        self.review_detail.clear()
-        self.turns.setRowCount(0)
+        self.review_results.hide()
+        self.review_save.hide()
+        self.review_reveal.setChecked(False)
+        self.review_answers.hide()
+        self.review_answers.clear()
+        self.review_picks.setRowCount(0)
+        self.review_buttons = {}
+        while self.boards.count():
+            widget = self.boards.takeAt(0).widget()
+            widget.hide()
+            widget.deleteLater()
         self.review_summary.setText("Analyze a game to see the results.")
+
+    def review_move(self, side, index, turn, title):
+        word, marks = turn["guess"].upper(), turn["feedback"]
+        move = button("", lambda: self.turn_detail(side, index), "reviewMove")
+        move.setCheckable(True)
+        move.setAccessibleName(f"{title} turn {index + 1}, {word}, {marks}")
+        move.setFixedHeight(49)
+        layout = QHBoxLayout(move)
+        layout.setContentsMargins(6, 5, 6, 5)
+        layout.setSpacing(4)
+        number = label(str(index + 1), "sub")
+        number.setFixedWidth(14)
+        number.setAttribute(Qt.WA_TransparentForMouseEvents)
+        layout.addWidget(number)
+        for char, mark in zip(word, marks):
+            tile = label(char + "\n" + "−↔✓"["BYG".index(mark)])
+            tile.setWordWrap(False)
+            tile.setProperty("mark", mark)
+            tile.setAlignment(Qt.AlignCenter)
+            tile.setAttribute(Qt.WA_TransparentForMouseEvents)
+            layout.addWidget(tile, 1)
+        self.review_buttons[(side, index)] = move
+        return move
 
     def analyze(self):
         def inputs():
@@ -916,34 +985,96 @@ class Window(QMainWindow):
         )
 
     def show_report(self, report):
+        self.invalidate_review()
         self.report = report
-        path = " → ".join(report["policy_path"] or []).upper()
         self.review_summary.setText(
             f"{report['outcome'].title()}   {len(report['turns'])}/6       Skill   {fmt(report['skill'])}       Luck   {fmt(report['luck'])}"
-            + ("\nSolver    " + path if path else "")
+        )
+        kind = report["solver_kind"]
+        solver_title = {
+            "optimal": "Optimal policy",
+            "fallback": "Fallback solver",
+            "one-turn": "One-turn solver",
+            None: "Solver",
+        }[kind]
+        for col, (side, title) in enumerate(
+            [("turns", "Your game"), ("solver_turns", solver_title)]
+        ):
+            turns = report[side]
+            self.boards.addWidget(label(title, "tag"), 0, col)
+            if not turns:
+                self.boards.addWidget(
+                    label("Enter a solution to see a replay.", "sub"), 1, col
+                )
+                continue
+            outcome = (
+                "Solved"
+                if turns[-1]["feedback"] == "GGGGG"
+                else "Unsolved"
+                if len(turns) == 6
+                else "In progress"
+            )
+            self.boards.addWidget(label(f"{len(turns)}/6 · {outcome}", "sub"), 1, col)
+            for index, turn in enumerate(turns):
+                self.boards.addWidget(
+                    self.review_move(side, index, turn, title), index + 2, col
+                )
+        self.board_caption.setText(
+            {
+                "optimal": "The saved policy minimizes average turns. The table ranks immediate one-turn progress.",
+                "fallback": "Outside the certified set, the solver follows the saved policy until a dictionary switch, then uses one-turn picks.",
+                "one-turn": "No matching policy available. The solver uses one-turn picks.",
+                None: "You can still explore guesses and answers for each turn.",
+            }[kind]
+        )
+        self.turn_detail("turns", 0)
+        self.review_results.show()
+        self.review_save.show()
+
+    def turn_detail(self, side, index):
+        for key, move in self.review_buttons.items():
+            move.setChecked(key == (side, index))
+        r = self.report[side][index]
+        title = "Your game" if side == "turns" else "Solver"
+        self.review_title.setText(
+            f"{title} · Turn {index + 1} · {r['guess'].upper()} · {r['universe']}"
+        )
+        self.review_detail.setText(
+            f"Skill {fmt(r['skill'])}    Luck {fmt(r['luck'])}    Candidates {r['before']:,} → {r['after']:,}\n"
+            f"{r['expected_left']:.2f} average left · {r['worst_left']} worst\n{r['note']}"
         )
         fill(
-            self.turns,
+            self.review_picks,
             [
                 (
-                    r["guess"].upper(),
-                    r["feedback"],
-                    f"{r['before']} → {r['after']}",
-                    fmt(r["skill"]),
-                    fmt(r["luck"]),
-                    r["alternative"].upper(),
+                    i,
+                    c["guess"].upper() + (" ✓" if c["guess"] == r["guess"] else ""),
+                    fmt(c["skill"]),
+                    f"{c['expected_left']:.2f}",
+                    c["worst_left"],
                 )
-                for r in report["turns"]
+                for i, c in enumerate(r["top_guesses"], 1)
             ],
         )
-        self.turns.selectRow(0)
-        self.turn_detail(0, 0)
-
-    def turn_detail(self, i, _):
-        r = self.report["turns"][i]
-        self.review_detail.setText(
-            f"Turn {i + 1} · {r['universe']}   ·   {r['expected_left']:.2f} average left   ·   {r['worst_left']} worst\n{r['note']}"
+        self.review_reveal.setChecked(False)
+        self.review_reveal.setEnabled(bool(r["remaining"]))
+        self.review_reveal.setText(
+            f"Remaining answers ({r['after']}) · {r['after_universe']} after {r['guess'].upper()}"
+            if r["remaining"]
+            else "Solved · No answers left to guess"
         )
+        self.review_answers.setPlainText("   ".join(r["remaining"]).upper())
+
+    def show_remaining(self, visible):
+        self.review_answers.setVisible(visible)
+        if visible:
+            # Scroll after Qt has expanded the page to fit the answer list.
+            QTimer.singleShot(0, self.scroll_to_answers)
+
+    def scroll_to_answers(self):
+        if self.review_answers.isVisible():
+            bar = self.tabs.widget(3).verticalScrollBar()
+            bar.setValue(bar.maximum())
 
     def save_game(self):
         if not self.report:

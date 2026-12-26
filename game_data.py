@@ -8,7 +8,7 @@ from pathlib import Path
 import zstandard
 
 from wordle_analyzer import load_words, feedback_code, ALL_GREEN
-from wordle_review import digest, legal
+from wordle_review import digest, legal, opening_picks
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
@@ -95,6 +95,12 @@ def dataset():
     return dict(
         answers=answers,
         guesses=guesses,
+        openingPicks=opening_picks(
+            meta["allowed_guesses_sha256"],
+            meta["answers_sha256"],
+            guesses,
+            list(dict.fromkeys(guesses + history)),
+        ),
         history=history,
         dates=dates,
         ranks=ranks,

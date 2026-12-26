@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144" role="img" aria-label="Wordle Lab">
   <title>Wordle Lab</title>
-  <desc>LED, LAD and LAB on a three-by-three grid. One, two and then three green tiles form a staircase against gray tiles.</desc>
+  <desc>LED, LAW and LAB on a three-by-three grid. One, two and then three green tiles form a staircase against gray tiles.</desc>
   <!-- A 48-unit pitch keeps the three rows on whole pixels in the app header. -->
   <g fill="#a6e3a1">
     <rect x="3" y="3" width="42" height="42" rx="8"/>
@@ -19,7 +19,7 @@
     <path fill="#eff1f5" d="M110 12h9c8 0 12.5 4.4 12.5 12S127 36 119 36h-9Z M116 17.5v13h3c4 0 6.2-2.2 6.2-6.5s-2.2-6.5-6.2-6.5Z"/>
     <path d="M16 60h6v18h11v6H16Z"/>
     <path d="M59 84l9-24h8l9 24h-6.7l-1.5-4.5h-9.6l-1.5 4.5Z M69 74.5h6l-3-9Z"/>
-    <path fill="#eff1f5" transform="translate(0 48)" d="M110 12h9c8 0 12.5 4.4 12.5 12S127 36 119 36h-9Z M116 17.5v13h3c4 0 6.2-2.2 6.2-6.5s-2.2-6.5-6.2-6.5Z"/>
+    <path fill="#eff1f5" d="M105 60h6l3.5 15 3-15h5l3 15 3.5-15h6l-6.4 24h-6.2L120 72l-2.4 12h-6.2Z"/>
     <path d="M16 108h6v18h11v6H16Z"/>
     <path d="M59 132l9-24h8l9 24h-6.7l-1.5-4.5h-9.6l-1.5 4.5Z M69 122.5h6l-3-9Z"/>
     <path transform="translate(48 48)" d="M62 60h11c5.8 0 9 2.3 9 6.4 0 2.5-1.4 4.2-3.6 5.1 2.9.7 4.6 2.6 4.6 5.7 0 4.4-3.4 6.8-9.5 6.8H62Z M68 65v4.5h5a2.25 2.25 0 0 0 0-4.5Z M68 74v5h5.5a2.5 2.5 0 0 0 0-5Z"/>

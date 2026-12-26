@@ -83,7 +83,11 @@ def dataset():
                 raise ValueError(
                     f"{mode} policy does not match the bundled dictionary."
                 )
-        if policy["format_version"] != 1 or summary["status"] != "optimal-certified":
+        if (
+            policy["format_version"] != 1
+            or summary["policy_format_version"] != 1
+            or summary["status"] != "optimal-certified"
+        ):
             raise ValueError("Unsupported policy")
         policies[mode] = dict(
             root=policy["root_node"], nodes=policy["nodes"], summary=summary
@@ -139,6 +143,19 @@ def verify(data):
             for i in range(1, 7)
         ):
             raise ValueError(f"{mode} histogram mismatch")
+        total = sum(int(turn) * count for turn, count in histogram.items())
+        root = policy["nodes"][policy["root"]]
+        summary = policy["summary"]
+        if (
+            total != root["total_guesses"]
+            or total != summary["exact_total_guesses"]
+            or total != summary["root_lower_bound"]
+            or total != summary["root_upper_bound"]
+            or total / len(data["answers"]) != summary["expected_guesses"]
+            or max(map(int, histogram)) != summary["worst_case_guesses"]
+            or data["guesses"][root["best_guess"]] != summary["optimal_opener"]
+        ):
+            raise ValueError(f"{mode} replay disagrees with the certified summary")
         print(mode, "verified", histogram.total(), "solutions", file=sys.stderr)
 
 

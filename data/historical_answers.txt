@@ -5,6 +5,7 @@ abbey
 abbot
 abhor
 abide
+abode
 about
 above
 abyss
@@ -20,13 +21,16 @@ admit
 adobe
 adopt
 adore
+adorn
 adult
 affix
+afire
 afoot
 after
 again
 agape
 agate
+agave
 agent
 agile
 aging
@@ -89,6 +93,7 @@ ardor
 argue
 arise
 aroma
+arose
 arrow
 artsy
 ascot
@@ -167,6 +172,7 @@ bevel
 bicep
 bilge
 binge
+bingo
 biome
 birch
 birth
@@ -183,6 +189,7 @@ bleat
 bleed
 bleep
 blend
+bless
 blimp
 blind
 blink
@@ -254,6 +261,7 @@ built
 bulge
 bulky
 bully
+bumpy
 bunch
 bunny
 burly
@@ -353,6 +361,7 @@ clone
 close
 cloth
 cloud
+clout
 clove
 clown
 cluck
@@ -400,6 +409,7 @@ credo
 creed
 crepe
 crept
+cress
 crest
 crime
 crimp
@@ -463,9 +473,11 @@ devil
 diary
 dicey
 digit
+dimly
 diner
 dingo
 dingy
+diode
 dirge
 disco
 ditto
@@ -481,6 +493,7 @@ dolly
 donor
 donut
 dopey
+dorky
 doubt
 dough
 dowdy
@@ -492,9 +505,12 @@ drain
 drake
 drama
 drape
+drawl
 drawn
 dread
 dream
+dreck
+dress
 drift
 drill
 drink
@@ -509,6 +525,7 @@ dryer
 dryly
 duchy
 dummy
+dunce
 dusky
 dusty
 dutch
@@ -603,8 +620,10 @@ fiend
 fiery
 fifth
 fifty
+fight
 filet
 filly
+filth
 final
 finch
 finer
@@ -641,6 +660,7 @@ fluke
 flume
 flung
 flunk
+flush
 flute
 flyer
 foamy
@@ -682,6 +702,7 @@ fungi
 funky
 funny
 fuzzy
+gaffe
 gamer
 gamma
 gamut
@@ -692,6 +713,7 @@ gauze
 gavel
 gawky
 gecko
+geeky
 geese
 genie
 genre
@@ -756,6 +778,7 @@ grime
 grimy
 grind
 gripe
+grist
 groan
 groin
 groom
@@ -803,6 +826,7 @@ heart
 heath
 heave
 heavy
+hedge
 hefty
 heist
 helix
@@ -816,6 +840,7 @@ hitch
 hoard
 hobby
 hoist
+holey
 holly
 homer
 honey
@@ -883,6 +908,7 @@ judge
 juice
 jumbo
 jumpy
+karat
 karma
 kayak
 kazoo
@@ -921,6 +947,7 @@ lathe
 latte
 laugh
 layer
+layup
 leach
 leafy
 leaky
@@ -954,6 +981,7 @@ liven
 liver
 livid
 llama
+loamy
 loath
 lobby
 local
@@ -1037,6 +1065,7 @@ minty
 minus
 mirth
 miser
+mocha
 modal
 model
 modem
@@ -1064,6 +1093,7 @@ mouse
 mouth
 mover
 movie
+moxie
 mucky
 muggy
 mulch
@@ -1090,6 +1120,7 @@ nerve
 nervy
 never
 newly
+nexus
 nicer
 niche
 niece
@@ -1107,6 +1138,7 @@ notch
 novel
 nudge
 nurse
+nutty
 nylon
 nymph
 oasis
@@ -1146,6 +1178,7 @@ panel
 panic
 papal
 paper
+parch
 parer
 parka
 parry
@@ -1161,8 +1194,11 @@ peach
 pearl
 pecan
 pedal
+peeve
 penal
 penne
+penny
+peony
 perch
 peril
 perky
@@ -1217,10 +1253,12 @@ porch
 poser
 posit
 posse
+pouch
 pound
 pouty
 power
 prank
+prate
 prawn
 preen
 press
@@ -1248,6 +1286,7 @@ prude
 prune
 psalm
 pshaw
+psych
 puffy
 pulpy
 pupil
@@ -1278,11 +1317,14 @@ quota
 quote
 rabid
 racer
+radar
 radio
 rainy
 raise
+rally
 ramen
 ranch
+randy
 range
 rapid
 ratio
@@ -1303,6 +1345,7 @@ rehab
 relax
 relay
 relic
+remap
 remit
 remix
 renew
@@ -1310,6 +1353,7 @@ repay
 repel
 reply
 rerun
+reset
 resin
 retch
 retro
@@ -1327,9 +1371,12 @@ rinse
 riper
 risen
 riser
+ritzy
 rival
+river
 rivet
 roach
+roast
 robin
 robot
 rocky
@@ -1361,8 +1408,10 @@ sally
 salsa
 salty
 sandy
+sappy
 sassy
 satin
+sauce
 saucy
 sauna
 saute
@@ -1379,6 +1428,7 @@ scoff
 scold
 scone
 scoop
+scoot
 scope
 score
 scorn
@@ -1400,7 +1450,9 @@ serum
 serve
 seven
 sever
+shack
 shade
+shady
 shaft
 shake
 shaky
@@ -1413,6 +1465,7 @@ share
 sharp
 shave
 shawl
+sheaf
 shear
 sheep
 sheet
@@ -1462,6 +1515,7 @@ sleek
 sleep
 slice
 slick
+slide
 slime
 sling
 sloop
@@ -1483,14 +1537,17 @@ smite
 smith
 smock
 smoke
+smoky
 snack
 snafu
 snail
 snake
 snaky
 snare
+snark
 snarl
 sneak
+sneer
 snide
 snipe
 snoop
@@ -1573,6 +1630,7 @@ steed
 steel
 steep
 stein
+stent
 stern
 stick
 stiff
@@ -1599,8 +1657,10 @@ stove
 strap
 straw
 stray
+strew
 strip
 strut
+stuck
 study
 stuff
 stump
@@ -1663,6 +1723,7 @@ teddy
 teeth
 tempo
 tenor
+tense
 tenth
 tepid
 terse
@@ -1730,6 +1791,7 @@ train
 trait
 trash
 trawl
+tread
 treat
 trend
 triad
@@ -1737,6 +1799,7 @@ trial
 tribe
 trice
 trick
+trill
 tripe
 trite
 troll
@@ -1744,6 +1807,7 @@ troop
 trope
 trout
 trove
+truce
 truck
 truly
 trunk
@@ -1769,6 +1833,7 @@ udder
 ulcer
 ultra
 umbra
+uncap
 uncle
 uncut
 under
@@ -1785,6 +1850,7 @@ unmet
 untie
 until
 unzip
+upend
 upper
 upset
 urban
@@ -1793,6 +1859,7 @@ usher
 using
 usual
 usurp
+usury
 utter
 uvula
 vague
@@ -1813,9 +1880,11 @@ vigor
 villa
 vinyl
 viola
+viper
 viral
 visit
 visor
+vista
 vital
 vivid
 vixen
@@ -1827,6 +1896,7 @@ voila
 voter
 vouch
 vowel
+vroom
 vying
 wacky
 wafer
@@ -1865,6 +1935,7 @@ whole
 whoop
 whose
 widen
+wider
 width
 wield
 wimpy
@@ -1878,27 +1949,33 @@ woken
 woman
 women
 wooer
+woozy
 wordy
 world
 worry
 worse
 worst
+worth
 would
 wound
 woven
 wrath
 wreak
 wreck
+wrest
 wrist
 write
 wrong
 wrote
 wrung
 yacht
+yahoo
 yearn
 yeast
 yield
+yodel
 young
 youth
 zebra
 zesty
+zilch

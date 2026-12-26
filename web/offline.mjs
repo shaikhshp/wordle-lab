@@ -1,5 +1,13 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+const licenses = ["react", "react-dom", "scheduler", "lucide-react"].map(
+  (pkg) =>
+    pkg + "\n\n" + readFileSync("node_modules/" + pkg + "/LICENSE", "utf8"),
+);
+writeFileSync(
+  "dist/licenses.txt",
+  [readFileSync("../LICENSE", "utf8"), ...licenses].join("\n\n"),
+);
 const files = readdirSync("dist", { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && f.name !== "sw.js")
   .map((f) => (f.parentPath + "/" + f.name).replaceAll("\\", "/").slice(5));

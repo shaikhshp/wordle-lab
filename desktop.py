@@ -257,13 +257,17 @@ class Window(QMainWindow):
     def cancel(self):
         if self.process:
             self.stopping = True
+            pid = self.process.processId()
+            if pid <= 0:
+                # A starting worker gets its PID when QProcess emits started.
+                return
             if os.name == "posix":
                 try:
-                    os.kill(self.process.processId(), signal.SIGINT)
+                    os.kill(pid, signal.SIGINT)
                 except ProcessLookupError:
                     pass
             else:
-                self.process.terminate()
+                self.process.kill()
 
     def closeEvent(self, event):
         if self.process:
@@ -319,6 +323,7 @@ class Window(QMainWindow):
                     self.log.appendPlainText(out)
 
         proc.readyReadStandardError.connect(messages)
+        proc.started.connect(lambda: self.cancel() if self.stopping else None)
         proc.finished.connect(lambda code, _: done(code))
         proc.errorOccurred.connect(
             lambda e: done(1) if e == QProcess.FailedToStart else None
@@ -1006,7 +1011,7 @@ class Window(QMainWindow):
         wins = [g for g in done if g["outcome"] == "solved"]
 
         def mean(items, k):
-            v = [g[k] for g in items if g[k] != None]
+            v = [g[k] for g in items if g[k] is not None]
             return fmt(sum(v) / len(v)) if v else "—"
 
         distribution = Counter(g["count"] for g in wins)

@@ -80,7 +80,8 @@ without a browser or local web server. Use a writable checkout, Python 3.11
 to 3.13 (3.13 tested), and a current stable [Rust toolchain](https://rustup.rs/)
 with Cargo for native computation. Install platform build tools for Rust
 if your OS requires them. On Linux you also need a graphical session and Qt
-platform libraries. No Node.js installation is needed for desktop.
+platform libraries. On minimal Ubuntu installations, install `libegl1`,
+`libgl1`, `libxkbcommon0` and `libxcb-cursor0` if needed. No Node.js installation is needed for desktop.
 
 ```bash
 git clone https://github.com/shaikhshp/wordle-lab.git
@@ -150,7 +151,7 @@ native Rust engine. The website never downloads the redb databases.
 
 The exact solver minimizes the average number of guesses over all candidate
 answers while requiring every answer to be solved within six turns. A compiled
-Rust engine performs the expensive dynamic-programming search; the Python command
+Rust engine performs the dynamic-programming search. The Python command
 provides the user interface and builds the engine automatically.
 
 For research or a new dictionary, build both policies with the following
@@ -161,11 +162,11 @@ python wordle_solver.py build --mode both
 ```
 
 The full search is deliberately resumable. Pressing Ctrl+C leaves completed
-subproblems in `work/solver-cache`; running the same command resumes from that
+subproblems in `work/solver-cache`. Running the same command resumes from that
 checkpoint. The default memory budget is 14 GB and can be changed with
 `--memory-gb`. Normal and hard mode are built sequentially.
 
-Once a policy is available, use it interactively:
+Use `play` to follow either policy interactively.
 
 ```bash
 python wordle_solver.py play --mode normal
@@ -179,14 +180,14 @@ seconds, without a deadline, or use an immediate heuristic. Exact fallback
 results are labeled separately from heuristic results.
 
 Prepare the broader accepted-word feedback matrix ahead of time if you expect
-to use exact fallback search. This is a one-time, potentially long operation:
+to use exact fallback search. This one-time operation can take a while.
 
 ```bash
 python wordle_solver.py prepare-fallback
 ```
 
 Or request a move from an existing history. `B`, `Y`, and `G` mean gray, yellow,
-and green respectively; `0/1/2` and Wordle emoji are also accepted.
+and green respectively. The CLI also accepts `0/1/2` and Wordle emoji.
 
 ```bash
 python wordle_solver.py suggest \
@@ -222,26 +223,24 @@ Dividing that total by `|S|` gives the expected number of guesses. A branch that
 cannot finish inside the turn limit is infeasible. Equal totals are resolved by
 lower worst-case depth, then alphabetical guess order.
 
-The search is exact: heuristic scores only decide which actions to investigate
-first. Pruning uses admissible lower bounds, exact memoized child values, and a
+Heuristic scores decide which actions to investigate first. Pruning uses admissible lower bounds, exact memoized child values, and a
 known feasible upper bound. Finished summaries report equal root lower and upper
 bounds before using the status `optimal-certified`.
 
 Each search state carries a compact answer-membership bitset, the remaining turn
 count, and (in hard mode) its accumulated green positions and minimum revealed
-letter counts. Disk keys contain the complete canonical state rather than a
-probabilistic hash. The starter analyzer's entropy/reduction/frequency composite
-score is reused to order promising actions and obtain an early feasible policy;
-it is never used to discard an action.
+letter counts. Disk keys contain the complete canonical state. The starter analyzer's entropy/reduction/frequency composite
+score orders promising actions and helps find an early feasible policy.
+It never discards an action.
 
-Normal mode permits every accepted guess. Hard mode matches the current NYT
-client behavior: green positions are fixed and the minimum multiplicity of every
-revealed green/yellow letter must be reused. Gray letters may be reused, and a
+Normal mode permits every accepted guess. Hard mode locks green
+positions and requires at least as many copies of each letter as a previous
+guess revealed in green and yellow combined. Gray letters may be reused, and a
 yellow letter is not separately prohibited from its previous position.
 
 ### Generated files
 
-The exact build produces:
+The exact build writes a policy and a summary for each mode.
 
 ```text
 outputs/wordle-normal.policy.zst
@@ -251,7 +250,7 @@ outputs/wordle-hard.summary.json
 ```
 
 The included policies have been exactly certified on the bundled 2,309-answer
-and 14,855-guess lists:
+and 14,855-guess lists.
 
 | Mode | Optimal opener | Total guesses | Average | Worst case | Turns 1–6 |
 |---|---|---:|---:|---:|---|
@@ -263,8 +262,7 @@ bound. The verification command replays all answers and checks every stored
 policy node against the exact-state cache.
 
 Policy and cache headers contain SHA-256 hashes of both word lists. Updating a
-word list invalidates stale matrices, caches, and policies rather than silently
-using incompatible data.
+word list invalidates stale matrices, caches and policies.
 
 ## Review your game
 
@@ -314,7 +312,7 @@ python wordle_analyzer.py rank --top 25
 python wordle_analyzer.py score crane slate adieu
 ```
 
-Export the full ranking to a spreadsheet-friendly CSV:
+Add `--csv` to export the full ranking for a spreadsheet.
 
 ```bash
 python wordle_analyzer.py rank --top 25 --csv outputs/all_rankings.csv
@@ -325,7 +323,7 @@ it can take a little while. It automatically uses all available CPU cores. Use
 `--jobs 1` for a single-process run or `--answers-only` for a quicker ranking of
 only plausible answer words.
 
-You can supply other word lists in either newline text or JSON-array format:
+You can supply other word lists as newline-delimited text or JSON arrays.
 
 ```bash
 python wordle_analyzer.py \
@@ -336,7 +334,7 @@ python wordle_analyzer.py \
 
 ## What the score means
 
-The score is an explainable 0–100 weighted rating:
+The overall rating is a weighted score on a 0–100 scale.
 
 | Component | Weight | What it rewards |
 |---|---:|---|
@@ -348,28 +346,27 @@ The score is an explainable 0–100 weighted rating:
 | Unique letters | 2% | Broad first-turn coverage |
 
 The first three measures come from simulating the exact feedback for every
-guess/answer pair. They therefore capture more than simple letter frequency:
-letter co-occurrence, positional information, duplicate letters, and how evenly a
+guess/answer pair. They capture letter co-occurrence, positional information,
+duplicate letters and how evenly a
 guess divides the remaining answer pool.
 
 `AVG LEFT` treats an all-green result as zero words left because the game is
 already solved. `WORST` excludes that solved branch. Entropy still includes all
 distinct feedback patterns in the standard way.
 
-The score is not an official NYT WordleBot score. Different goals can change the
-ideal opener—for example, hard mode, human-recognizable follow-ups, or a nonuniform
-belief about which answers are likely.
+Wordle Lab uses its own scoring system. Hard mode, a preference for familiar
+follow-ups or different answer probabilities can change the ideal opener.
 
 ## Word-list accuracy
 
 `update_word_lists.py` downloads the current official Wordle web app and extracts
 its accepted-word array and original 2,309-word answer sequence. That sequence is
-the stable set used to certify the included exact policies; it is not a complete
-list of words the current NYT editor may choose in the future.
+the stable set used to certify the included exact policies. Future NYT
+answers can fall outside that set.
 
 The updater also incrementally archives official published answers from NYT's
 dated Wordle endpoint. By default it stops at yesterday in the New York timezone
-so it cannot spoil the current puzzle:
+to avoid revealing the current puzzle.
 
 ```bash
 python update_word_lists.py --history-only

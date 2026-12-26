@@ -1379,6 +1379,12 @@ function App() {
         <footer className="wrap">
           Wordle Lab · Sulaiman Shaikh · Built with AI assistance · Independent
           of The New York Times
+          {import.meta.env.PROD && (
+            <>
+              {" "}
+              · <a href="./licenses.txt">Licenses</a>
+            </>
+          )}
         </footer>
       </div>
     </ctx.Provider>
